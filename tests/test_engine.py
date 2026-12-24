@@ -1,0 +1,793 @@
+# Copyright (C) 2026 shizukaprotect
+# SPDX-License-Identifier: GPL-3.0-only
+"""Motor testleri: internet gerekmez, dosyalar bu bilgisayarda açılan küçük bir sunucudan iner."""
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(tempfile.mkdtemp(prefix="mediashizu-test-"))
+os.environ["MEDIASHIZU_DATA"] = str(ROOT / "data")
+os.environ["MEDIASHIZU_DOWNLOADS"] = str(ROOT / "indirilen")
+os.environ["NO_PROXY"] = os.environ["no_proxy"] = "127.0.0.1"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import engine  # noqa: E402
+
+DATA = os.urandom(1024) * 20 * 1024  # 20 MB
+
+
+class Site(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    ranges = True         # parçalı indirme destekleniyor mu
+    slow = 0.0            # her 64 KB'tan sonra bekleme (bağlantı başına hız sınırı)
+    refuse_many = False   # aynı anda birden çok bağlantıya 429 ver
+    drop = 0              # yarıda kesilecek yanıt sayısı
+    changes = 0           # bu bayttan sonrası istenince dosya değişir
+    data, tag = DATA, '"a"'
+    page = False          # dosya yerine HTML sayfası ver
+    busy = 0              # tek baytlık yoklamaya verilecek 503 sayısı
+    open_now = 0
+    most_open = 0
+    lock = threading.Lock()
+
+    def log_message(self, *args): pass
+
+    def do_HEAD(self): self.do_GET(body=False)
+
+    def do_GET(self, body=True):
+        if "yok" in self.path:
+            return self.send_error(404)
+        site = type(self)
+        if site.page:
+            body = b"<!DOCTYPE html><html><body>Oturum a\xc3\xa7</body></html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            return self.wfile.write(body)
+        if site.busy and self.headers.get("Range") == "bytes=0-0":
+            site.busy -= 1
+            return self.send_error(503)
+        wanted = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "") if site.ranges else None
+        if site.changes and wanted and int(wanted[1]) >= site.changes:
+            site.data, site.tag = DATA[::-1], '"b"'
+        content, tag = site.data, site.tag
+        size = len(content)
+        if wanted and int(wanted[1]) >= size:
+            return self.send_error(416)
+        first, last = (int(wanted[1]), min(int(wanted[2] or size - 1), size - 1)) if wanted else (0, size - 1)
+        with site.lock:
+            site.open_now += 1
+            site.most_open = max(site.most_open, site.open_now)
+            crowded = site.refuse_many and site.open_now > 1
+            cut = body and last - first > 1_000_000 and site.drop > 0
+            site.drop -= cut
+        try:
+            if crowded:
+                return self.send_error(429)
+            self.send_response(206 if wanted else 200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Length", str(last - first + 1))
+            self.send_header("ETag", tag)
+            if site.ranges:
+                self.send_header("Accept-Ranges", "bytes")
+            if wanted:
+                self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
+            self.end_headers()
+            if not body:
+                return
+            for start in range(first, last + 1, 65536):
+                if cut and start - first > 500_000:
+                    self.close_connection = True
+                    return self.connection.shutdown(2)
+                self.wfile.write(content[start:min(start + 65536, last + 1)])
+                time.sleep(site.slow)
+        except OSError:
+            self.close_connection = True
+        finally:
+            with site.lock:
+                site.open_now -= 1
+
+
+class EngineTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), Site)
+        cls.server.daemon_threads = True
+        cls.server.handle_error = lambda *args: None  # istemcinin kapattığı bağlantılar beklenir
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.server.server_port}/"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        shutil.rmtree(ROOT, ignore_errors=True)
+
+    def setUp(self):
+        for name, value in dict(ranges=True, slow=0.0, refuse_many=False, drop=0, most_open=0, changes=0, data=DATA, tag='"a"', page=False, busy=0).items():
+            setattr(Site, name, value)
+        for name in ("data", "indirilen"):
+            shutil.rmtree(ROOT / name, ignore_errors=True)
+        self.engine = engine.Engine()
+        self.engine.settings["tags"] = False  # veri gerçek video değil, FFmpeg'e verilmez
+
+    def tearDown(self):
+        self.engine.pause_all()
+        until = time.time() + 20
+        while self.engine.busy() and time.time() < until:
+            time.sleep(.05)
+        time.sleep(.1)
+
+    def test_unwritable_state_does_not_block_queue(self):
+        with mock.patch.object(engine.os, "replace", side_effect=OSError(28, "No space left on device")):
+            self.engine._save()
+
+    def add(self, name="a.mp4", **extra):
+        return self.engine.add([{"url": self.base + name, "title": name}], "best", **extra)
+
+    def wait(self, *status, timeout=40):
+        until = time.time() + timeout
+        while time.time() < until:
+            job = list(self.engine.jobs.values())[-1]
+            if job["status"] in status:
+                return job
+            time.sleep(.05)
+        self.fail(f"Beklenen {status}, durum: {job['status']} {job['error']} {job.get('note')}")
+
+    def assertComplete(self, job):
+        self.assertEqual(hashlib.md5(Path(job["path"]).read_bytes()).digest(), hashlib.md5(DATA).digest())
+
+    def test_many_connections_are_faster(self):
+        Site.slow = .01
+        times = {}
+        for connections in (1, 8):
+            self.engine.settings["connections"] = connections
+            started = time.time()
+            self.add(f"hiz{connections}.mp4")
+            self.assertComplete(self.wait("done"))
+            times[connections] = time.time() - started
+        self.assertGreater(Site.most_open, 3)
+        self.assertLess(times[8], times[1] * .7, times)
+
+    def test_server_without_ranges(self):
+        Site.ranges = False
+        self.add()
+        self.assertComplete(self.wait("done"))
+
+    def test_server_refusing_many_connections(self):
+        Site.refuse_many = True
+        Site.slow = .002
+        self.add()
+        self.assertComplete(self.wait("done"))
+
+    def test_dropped_connections_continue(self):
+        Site.drop = 4
+        self.add()
+        self.assertComplete(self.wait("done"))
+
+    def test_pause_and_resume_keeps_progress(self):
+        Site.slow = .03
+        self.add()
+        until = time.time() + 20
+        job = next(iter(self.engine.jobs.values()))
+        while job["percent"] < 30 and time.time() < until:
+            time.sleep(.05)
+        self.engine.pause(job["id"])
+        self.wait("paused")
+        kept = json.loads(next((ROOT / "data/temp" / job["id"]).glob("*.shizu")).read_text())
+        self.assertGreater(sum(kept["done"]), len(DATA) * .2)
+        self.engine.retry(job["id"])
+        self.assertComplete(self.wait("done"))
+        self.assertFalse((ROOT / "data/temp" / job["id"]).exists())
+
+    def test_network_loss_retries_then_succeeds(self):
+        original = engine.yt_dlp.YoutubeDL.extract_info
+        calls = []
+
+        def flaky(ydl, *args, **kwargs):
+            calls.append(1)
+            if len(calls) == 1:
+                raise engine.DownloadError("Unable to download webpage: connection reset by peer")
+            return original(ydl, *args, **kwargs)
+
+        with mock.patch.object(engine, "RETRY_WAITS", (1, 1, 1)), mock.patch.object(engine.yt_dlp.YoutubeDL, "extract_info", flaky):
+            self.add()
+            self.assertComplete(self.wait("done"))
+        self.assertEqual(len(calls), 2)
+
+    def test_missing_page_is_not_retried(self):
+        self.add("yok.mp4")
+        job = self.wait("error", timeout=10)
+        self.assertIn("bulunamadı", job["error"])
+        self.assertIn("404", job["detail"])
+
+    def test_full_disk_is_explained(self):
+        usage = shutil.disk_usage(ROOT)
+        with mock.patch.object(engine.shutil, "disk_usage", return_value=usage._replace(free=5_000_000)):
+            self.add()
+            self.assertIn("Yeterli yer yok", self.wait("error")["error"])
+
+    def test_repeats_are_skipped_unless_forced(self):
+        self.assertEqual(self.add(), {"added": 1, "repeated": 0})
+        first = self.wait("done")
+        self.assertEqual(self.add(), {"added": 0, "repeated": 1})
+        self.assertEqual(self.add(force=True), {"added": 1, "repeated": 0})
+        self.assertComplete(self.wait("done"))
+        self.assertEqual(len(self.engine.jobs), 1)
+        Path(first["path"]).unlink()
+        self.assertEqual(self.add()["added"], 1)
+
+    def test_list_goes_to_its_own_folder(self):
+        self.add(group='Yaz: "2026" / karışık')
+        path = Path(self.wait("done")["path"])
+        self.assertEqual(path.parent.parent, ROOT / "indirilen")
+        self.add("b.mp4", group="../../kacis")
+        self.assertTrue(Path(self.wait("done")["path"]).resolve().is_relative_to((ROOT / "indirilen").resolve()))
+
+    def test_delete_file_and_missing_mark(self):
+        self.add()
+        job = self.wait("done")
+        self.engine.delete_file(job["id"])
+        self.assertFalse(os.path.exists(job["path"]))
+        self.assertFalse(self.engine.jobs)
+        self.add("c.mp4")
+        os.unlink(self.wait("done")["path"])
+        self.engine.missing = (0, set())
+        self.assertTrue(self.engine.snapshot()["jobs"][0]["missing"])
+
+    def test_damaged_state_uses_backup(self):
+        self.add()
+        self.wait("done")
+        time.sleep(.2)
+        self.engine.update_settings({"limit": 5})
+        self.engine.state_file.write_text("{yarım")
+        self.assertEqual(len(engine.Engine().jobs), 1)
+
+    def test_pause_all_and_resume_all(self):
+        Site.slow = .02
+        for name in ("1.mp4", "2.mp4", "3.mp4"):
+            self.add(name)
+        self.engine.pause_all()
+        until = time.time() + 20
+        while self.engine.busy() and time.time() < until:
+            time.sleep(.05)
+        self.assertEqual({j["status"] for j in self.engine.jobs.values()}, {"paused"})
+        Site.slow = 0
+        self.engine.resume_all()
+        until = time.time() + 30
+        while self.engine.busy() and time.time() < until:
+            time.sleep(.05)
+        self.assertEqual({j["status"] for j in self.engine.jobs.values()}, {"done"})
+
+    def test_cookies_are_checked_and_private(self):
+        row = "{}\tTRUE\t/\tTRUE\t1999999999\toturum\tgizli-deger"
+        for bad in ("merhaba", "a\tb", '[{"name": "x"}]'):
+            with self.assertRaises(engine.UserError):
+                self.engine.set_cookies(bad)
+        self.assertIsNone(self.engine.cookie_summary())
+        self.engine.set_cookies("# Netscape HTTP Cookie File\r\n" + row.format(".site.com") + "\r\n#HttpOnly_" + row.format("www.diger.org"))
+        self.assertEqual(self.engine.cookie_summary(), ["diger.org", "site.com"])
+        if os.name != "nt":
+            self.assertEqual(self.engine.cookie_file.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn("gizli-deger", json.dumps([self.engine.snapshot(), self.engine.diagnostics()]))
+        with engine.yt_dlp.YoutubeDL(self.engine._base_options()) as ydl:
+            self.assertEqual({c.domain for c in ydl.cookiejar}, {".site.com", "www.diger.org"})
+        self.add()
+        self.assertComplete(self.wait("done"))
+        self.assertIn("gizli-deger", self.engine.cookie_file.read_text())
+        self.engine.set_cookies("")
+        self.assertFalse(self.engine.cookie_file.exists())
+
+    def test_wifi_only_waits_and_continues(self):
+        network = ROOT / "ag"
+        network.write_text("metered")
+        with mock.patch.object(engine, "IS_ANDROID", True), mock.patch.dict(os.environ, MEDIASHIZU_NETWORK=str(network)):
+            self.engine.settings["wifi_only"] = True
+            threading.Thread(target=self.engine._watch, daemon=True).start()
+            Site.slow = .03
+            self.add()
+            time.sleep(1)
+            job = next(iter(self.engine.jobs.values()))
+            self.assertEqual(job["status"], "queued")
+            network.write_text("free")
+            until = time.time() + 20
+            while job["percent"] < 20 and time.time() < until:
+                time.sleep(.05)
+            network.write_text("metered")
+            self.wait("queued", timeout=10)
+            self.assertGreater(job["percent"], 15)
+            network.write_text("free")
+            Site.slow = 0
+            self.assertComplete(self.wait("done"))
+            self.engine.settings["wifi_only"] = False
+
+    def test_follow_downloads_only_new_items(self):
+        entries = ["1.mp4", "2.mp4"]
+
+        def fake(url, whole_list=False, limit=0):
+            return {"kind": "list", "title": "Kanal", "items": [
+                {"url": self.base + n, "item": None, "title": n, "thumb": ""} for n in entries]}
+
+        with mock.patch.object(self.engine, "analyze", fake):
+            self.engine.follow(self.base + "liste", "best")
+            follow = next(iter(self.engine.follows))
+            self.assertEqual(self.engine.check_follow(follow), {"added": 0})
+            entries.insert(0, "3.mp4")
+            self.assertEqual(self.engine.check_follow(follow), {"added": 1})
+            job = self.wait("done")
+            self.assertComplete(job)
+            self.assertEqual((job["title"], Path(job["path"]).parent.name), ("3.mp4", "Kanal"))
+            entries.remove("2.mp4")
+            self.engine.check_follow(follow)
+            entries.append("2.mp4")
+            self.assertEqual(self.engine.check_follow(follow), {"added": 0})
+            with self.assertRaises(engine.UserError):
+                self.engine.follow(self.base + "liste", "best")
+        self.assertEqual(engine.Engine().follows[follow]["added"], 1)
+        with mock.patch.object(self.engine, "analyze", side_effect=engine.UserError("Kapalı")):
+            with self.assertRaises(engine.UserError):
+                self.engine.check_follow(follow)
+        self.assertEqual(self.engine.snapshot()["follows"][0]["error"], "Kapalı")
+        self.engine.unfollow(follow)
+        self.assertFalse(self.engine.snapshot()["follows"])
+
+    def test_same_name_from_different_addresses(self):
+        self.add("bir/video.mp4")
+        first = self.wait("done")
+        self.add("iki/video.mp4")
+        second = self.wait("done")
+        self.assertNotEqual(first["path"], second["path"])
+        self.assertComplete(first)
+        self.assertComplete(second)
+        # aynı anda inerken de karışmamalı
+        self.engine.settings["parallel"] = 5
+        for number in range(5):
+            self.add(f"{number}/ayni.mp4")
+        until = time.time() + 40
+        while self.engine.busy() and time.time() < until:
+            time.sleep(.05)
+        same = [j for j in self.engine.jobs.values() if "ayni" in j["title"]]
+        self.assertEqual({j["status"] for j in same}, {"done"}, [j.get("detail") for j in same])
+        self.assertEqual(len({j["path"] for j in same}), 5)
+        for job in same:
+            self.assertComplete(job)
+        self.assertFalse(list((ROOT / "indirilen").glob("*.part")))
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg yok")
+    def test_studio_makes_shareable_files(self):
+        folder = ROOT / "indirilen"
+        folder.mkdir(parents=True, exist_ok=True)
+        source = folder / "klip.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=30:d=70", "-f", "lavfi", "-i", "sine=d=70",
+                        "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "6M", "-c:a", "aac", str(source)], check=True)
+        self.add()
+        job = self.wait("done")
+        job["path"] = str(source)
+        made = {}
+        for tool, start, value in (("status", 0, 30), ("ringtone", 10, 15), ("gif", 3, 3), ("small", 0, 8), ("audio", 0, 0), ("effect", 0, 1), ("effect", 0, 2), ("effect", 0, 3), ("effect", 0, 4)):
+            self.engine.make(job["id"], tool, start, value)
+            result = self.wait("done", timeout=120)
+            self.assertEqual(result["tool"], tool)
+            made[tool + str(value) if tool == "effect" else tool] = result
+        length = lambda path: engine.studio.probe("ffmpeg", Path(path))["duration"]  # noqa: E731
+        parts_made = made["status"]["files"]
+        self.assertEqual([round(length(p)) for p in parts_made], [30, 30, 10])
+        self.assertEqual([Path(p).name[-11:] for p in parts_made], ["Durum 1.mp4", "Durum 2.mp4", "Durum 3.mp4"])
+        self.assertAlmostEqual(length(made["ringtone"]["path"]), 15, delta=.2)
+        for value, seconds in ((1, 82.4), (2, 56), (3, 70), (4, 70)):  # yavaş uzar, hızlı kısalır
+            self.assertAlmostEqual(length(made[f"effect{value}"]["path"]), seconds, delta=.5)
+        self.assertLessEqual(os.path.getsize(made["small"]["path"]), 8 * 1024 * 1024)
+        self.assertGreater(os.path.getsize(made["small"]["path"]), 5 * 1024 * 1024)
+        self.assertTrue(Path(made["gif"]["path"]).read_bytes().startswith(b"GIF8"))
+        self.assertEqual(self.engine.stats["count"], 1)  # atölye işleri indirme sayılmaz
+        self.engine.delete_file(made["status"]["id"])
+        self.assertFalse(any(os.path.exists(p) for p in parts_made))
+        self.assertTrue(source.exists())
+        for bad in (("x", 0, 1), ("gif", -1, 3), ("small", 0, 7), ("effect", 0, 5)):
+            with self.assertRaises(engine.UserError):
+                self.engine.make(job["id"], *bad)
+        self.engine.make(job["id"], "audio", 0, 0)
+        self.wait("done")
+        source.write_bytes(b"bozuk")
+        self.engine.make(job["id"], "audio", 0, 0)
+        self.assertIn("okunamadı", self.wait("error")["error"])
+
+    def test_favorites_survive_clear_and_history(self):
+        self.add()
+        job = self.wait("done")
+        self.engine.favorite(job["id"], True)
+        self.engine.clear()
+        self.assertIn(job["id"], self.engine.jobs)
+        with mock.patch.object(engine, "MAX_HISTORY", 0):
+            self.engine._save()
+        self.assertTrue(engine.Engine().jobs[job["id"]]["fav"])
+        self.engine.favorite(job["id"], False)
+        self.engine.clear()
+        self.assertNotIn(job["id"], self.engine.jobs)
+
+    def test_year_summary(self):
+        self.add()
+        job = self.wait("done")
+        for _ in range(3):
+            self.engine.listened(job["id"], 40)
+        year = self.engine.year()
+        self.assertEqual((year["count"], year["bytes"], year["seconds"], year["active"]), (1, len(DATA), 120, 1))
+        self.assertEqual((year["songs"][0]["title"], year["songs"][0]["seconds"], sum(year["months"])), (job["title"], 120, 1))
+        for bad in (0, -5, 61, True, "9", None):
+            with self.assertRaises(engine.UserError):
+                self.engine.listened(job["id"], bad)
+        self.assertEqual(engine.Engine().year()["seconds"], 120)
+        self.assertEqual(self.engine.year("1999")["count"], 0)
+        with mock.patch.object(engine, "MAX_SONGS", 2):
+            for number in range(4):
+                self.engine._note(seconds=number + 1, job=dict(job, url=f"http://a/{number}"))
+        self.assertEqual(len(next(iter(self.engine.diary.values()))["songs"]), 2)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg yok")
+    def test_dance_video(self):
+        self.add()
+        job = self.wait("done")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=d=40", job["path"]], check=True)
+        frames = ROOT / "kare.mjpeg"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=540x960:r=30:d=15", "-c:v", "mjpeg", "-q:v", "4", str(frames)], check=True)
+        data, half = frames.read_bytes(), frames.stat().st_size // 2
+
+        def send(job_id, film, **extra):
+            self.engine.dance(job_id, io.BytesIO(data[:half]), half, film, 0, False)
+            self.engine.dance(job_id, io.BytesIO(data[half:]), len(data) - half, film, 1, True, **extra)
+
+        for number, (job_id, extra) in enumerate(((job["id"], {"start": 12.5}), (job["id"], {"effect": 1}), ("ritim", {"start": 40}))):
+            send(job_id, f"{number:032x}", **extra)
+            made = self.wait("done", timeout=120)
+            self.assertEqual((made["tool"], Path(made["path"]).suffix), ("dance", ".mp4"))
+            info = engine.studio.probe("ffmpeg", Path(made["path"]))
+            self.assertAlmostEqual(info["duration"], 15, delta=.1)
+            self.assertTrue(info["audio"])
+        self.assertTrue(Path(made["path"]).name.startswith("Shizu"))
+        self.assertEqual(list((ROOT / "data" / "dans").iterdir()), [])
+        for bad in (("../x", 0), ("f" * 32, 1), ("f" * 32, -1)):
+            with self.assertRaises(engine.UserError):
+                self.engine.dance(job["id"], io.BytesIO(b"x"), 1, *bad, False)
+        with self.assertRaises(engine.UserError):
+            self.engine.dance(job["id"], io.BytesIO(data[:100]), 200, "e" * 32, 0, False)  # yarım gelen parça
+        with self.assertRaises(engine.UserError):
+            self.engine.dance(job["id"], io.BytesIO(b"#EXTM3U"), 7, "e" * 32, 0, True)
+        self.assertEqual(list((ROOT / "data" / "dans").iterdir()), [])
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg yok")
+    def test_song_from_device(self):
+        song = ROOT / "benim.mp3"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=d=3", str(song)], check=True)
+        data = song.read_bytes()
+        self.assertEqual(self.engine.pick_song("../../Benim Şarkım.mp3", io.BytesIO(data), len(data)), {"title": "Benim Şarkım", "size": len(data)})
+        first = self.engine.file_path("secilen")
+        self.assertEqual((first.parent, first.read_bytes()), (ROOT / "data" / "sarki", data))
+        self.engine.pick_song("b.mp3", io.BytesIO(data), len(data))
+        self.assertFalse(first.exists())  # eskisi birikmez
+        for name, body, length in (("a.html", data, len(data)), ("a.mp3", b"<html>", 6), ("a.mp3", data, len(data) + 9)):
+            with self.assertRaises(engine.UserError):
+                self.engine.pick_song(name, io.BytesIO(body), length)
+        self.assertEqual(len(list((ROOT / "data" / "sarki").iterdir())), 1)
+
+    def test_looked_up_link_is_not_looked_up_again(self):
+        real, asked = engine.yt_dlp.YoutubeDL.extract_info, []
+
+        def count(ydl, url, *args, **kwargs):
+            asked.append(kwargs.get("download"))
+            return real(ydl, url, *args, **kwargs)
+
+        with mock.patch.object(engine.yt_dlp.YoutubeDL, "extract_info", count):
+            found = self.engine.analyze(self.base + "a.mp4")
+            self.engine.add([found], "best")
+            first = self.wait("done")
+            self.assertEqual(asked, [False])
+            self.assertEqual(Path(first["path"]).read_bytes(), DATA)
+            self.engine.analyze(self.base + "a.mp4")  # çözülen adres bozulursa baştan çözülür
+            for _, info in self.engine.known.values():
+                for one in (info, *info.get("formats", [])):
+                    one["url"] = self.base + "yok.mp4"
+            self.engine.add([found], "best", force=True)
+            self.assertEqual(Path(self.wait("done")["path"]).read_bytes(), DATA)
+            self.assertEqual(asked, [False, False, True])
+
+    # ---------- sağlamlık ----------
+    def later(self, check, timeout=30):
+        until = time.time() + timeout
+        while time.time() < until:
+            if value := check():
+                return value
+            time.sleep(.02)
+        self.fail("Beklenen olmadı")
+
+    def asleep(self):
+        """İndirme başlatmayan motor."""
+        self.engine.settings.update(hours="01:00-02:00")
+        patcher = mock.patch.object(engine.time, "strftime", return_value="12:00")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_killed_at_first_bytes_recovers(self):
+        """Program parça dosyası oluşur oluşmaz öldürülürse boş dosya inmiş sayılmamalı."""
+        Site.slow = .05
+        code = (f"import sys, time; sys.path.insert(0, {str(Path(engine.__file__).parent)!r}); import engine; e = engine.Engine(); "
+                f"e.settings['tags'] = False; e.add([{{'url': {self.base + 'a.mp4'!r}, 'title': 'a'}}], 'best'); time.sleep(60)")
+        with subprocess.Popen([sys.executable, "-W", "ignore", "-c", code]) as process:
+            try:
+                self.later(lambda: list((ROOT / "data" / "temp").glob("*/*.part")))
+            finally:
+                process.kill()
+        Site.slow = 0
+        self.engine = engine.Engine()
+        self.engine.settings["tags"] = False
+        self.engine.resume_all()
+        self.assertComplete(self.wait("done", "error"))
+
+    def test_file_changing_midway_is_not_mixed(self):
+        Site.changes = 10_000_000
+        self.add()
+        self.assertEqual(Path(self.wait("done")["path"]).read_bytes(), DATA[::-1])
+
+    def test_brief_error_on_resume_keeps_progress(self):
+        Site.slow = .03
+        self.add()
+        job = next(iter(self.engine.jobs.values()))
+        self.later(lambda: job["percent"] > 40)
+        self.engine.pause(job["id"])
+        self.wait("paused")
+        Site.busy, Site.slow = 1, 0
+        with mock.patch.object(engine, "RETRY_WAITS", (3,)):
+            self.engine.retry(job["id"])
+            self.later(lambda: job.get("note") or job["status"] == "done")
+            kept = [json.loads(f.read_text()) for f in (ROOT / "data/temp" / job["id"]).glob("*.shizu")]
+            self.assertTrue(kept and sum(kept[0]["done"]) > len(DATA) * .3)
+            self.assertComplete(self.wait("done"))
+
+    def test_web_page_is_not_saved_as_video(self):
+        for connections in (8, 1):
+            self.engine.settings["connections"] = connections
+            found = self.engine.analyze(self.base + f"{connections}.mp4")
+            Site.page = True
+            info = dict(self.engine.known[found["url"]][1])
+            with mock.patch.object(engine.yt_dlp.YoutubeDL, "extract_info", lambda ydl, *a, **k: ydl.process_ie_result(dict(info), download=True)):
+                self.engine.add([found], "best")
+                self.assertIn("sayfa", self.wait("done", "error")["error"] or "")
+            Site.page = False
+            self.engine.resume_all()  # sayfa geride kalıp sonraki denemeyi bozmaz
+            self.assertComplete(self.wait("done", "error"))
+
+    def test_paused_downloads_are_never_trimmed(self):
+        self.asleep()
+        with mock.patch.object(engine, "MAX_HISTORY", 3):
+            self.engine.add([{"url": f"{self.base}{n}.mp4"} for n in range(10)], "best")
+            self.engine.pause_all()
+            self.assertEqual(len(self.engine.jobs), 10)
+            again = engine.Engine()
+            again._save()
+            self.assertEqual([j["url"][-5:] for j in again.jobs.values()], [f"{n}.mp4" for n in range(10)])
+
+    def test_damaged_entries_do_not_lose_the_rest(self):
+        self.add()
+        job = self.wait("done")
+        self.engine.favorite(job["id"], True)
+        self.engine.listened(job["id"], 30)
+        time.sleep(.5)  # indirmenin son kaydı, aşağıda bozulan dosyanın üstüne yazmasın
+        state = json.loads(self.engine.state_file.read_text())
+        state["jobs"] += [{"id": "x"}, None, {"id": "eski", "url": self.base + "b.mp4", "status": "queued", "percent": None},
+                          {"id": "biten", "url": self.base + "c.mp4", "status": "done", "size": "5"}]
+        state["diary"]["2020"] = None
+        state["settings"]["parallel"] = "çok"
+        state["stats"] = {"count": 1}
+        state["follows"] = [{"id": "f", "url": self.base, "seen": []}, {"id": "g"}]
+        for file in (self.engine.state_file, self.engine.backup_file):
+            file.write_text(json.dumps(state))
+        again = engine.Engine()
+        self.assertEqual(set(again.jobs), {job["id"], "eski", "biten"})
+        self.assertTrue(again.jobs[job["id"]]["fav"])
+        self.assertEqual((again.year()["seconds"], again.settings["parallel"], list(again.follows)), (30, 2, ["f"]))
+        self.assertEqual(json.loads((ROOT / "data" / "state.bozuk").read_text()), state)
+        again.snapshot()
+        self.engine = again
+        again.retry("eski")
+        self.later(lambda: again.jobs["eski"]["status"] == "done")
+
+    def test_newest_state_survives_crash_between_renames(self):
+        self.asleep()
+        self.add("1.mp4")
+        self.add("2.mp4")
+        os.replace(self.engine.state_file, self.engine.state_file.with_suffix(".tmp"))
+        self.assertEqual(len(engine.Engine().jobs), 2)
+
+    def test_restart_clears_running_marks_and_leftovers(self):
+        self.asleep()
+        self.add()
+        job = next(iter(self.engine.jobs.values()))
+        target = ROOT / "indirilen" / "a.mp4"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        Path(f"{target}.part").write_bytes(b"yar")
+        for folder in ("sarki", "dans"):
+            (ROOT / "data" / folder).mkdir()
+            (ROOT / "data" / folder / "eski").write_bytes(b"x")
+        job.update(status="running", stopping=True, note="x", _part="x", _base=50, placing=str(target))
+        self.engine._save()
+        job["status"] = "paused"
+        again = next(iter(engine.Engine().jobs.values()))
+        self.assertFalse({"stopping", "note", "_part", "_base", "placing"} & set(again))
+        self.assertFalse(Path(f"{target}.part").exists() or list((ROOT / "data").glob("sarki/*")) or list((ROOT / "data").glob("dans/*")))
+
+    def test_half_emoji_does_not_break_saving(self):
+        self.engine.add([{"url": self.base + "a.mp4", "title": "kedi \ud83d"}], "best")
+        self.assertComplete(self.wait("done", "error"))
+        self.assertEqual(len(engine.Engine().jobs), 1)
+        import mediashizu
+        handler, sent = mock.Mock(), []
+        handler._send = lambda status, body, kind: sent.append(body)
+        mediashizu.Handler._json(handler, self.engine.snapshot())
+        self.assertEqual(json.loads(sent[0])["jobs"][0]["title"], "kedi ")
+
+    def test_files_of_cleared_downloads_are_not_overwritten(self):
+        self.add("bir/video.mp4")
+        first = self.wait("done")
+        self.engine.clear()
+        Site.data = DATA[::-1]
+        self.add("iki/video.mp4")
+        second = self.wait("done")
+        self.assertNotEqual(first["path"], second["path"])
+        self.assertComplete(first)
+        self.engine.favorite(second["id"], True)
+        self.add("iki/video.mp4", force=True)  # aynı içerik yeniden inince yeri ve favorisi değişmez
+        third = self.wait("done")
+        self.assertEqual((third["path"], third["fav"]), (second["path"], True))
+
+    def test_folder_names_fit_every_system(self):
+        self.add(group="🎵" * 80)
+        self.assertComplete(self.wait("done", "error"))
+        self.add("b.mp4", group="CON")
+        self.assertEqual(Path(self.wait("done")["path"]).parent.name, "_CON")
+
+    def test_same_link_added_at_once_is_queued_once(self):
+        self.asleep()
+        real = engine.clean_url
+        with mock.patch.object(engine, "clean_url", lambda raw: (time.sleep(.1), real(raw))[1]):
+            threads = [threading.Thread(target=self.add) for _ in range(6)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertEqual(len(self.engine.jobs), 1)
+
+    def test_deleting_from_long_list_does_not_download_old_items(self):
+        self.asleep()
+        names = [f"{n}.mp4" for n in range(9)]
+
+        def fake(url, whole_list=False, limit=0):
+            return {"kind": "list", "title": "K", "items": [{"url": self.base + n, "item": None, "title": n, "thumb": ""} for n in names[:limit]]}
+
+        with mock.patch.object(engine, "FOLLOW_SCAN", 5), mock.patch.object(self.engine, "analyze", fake):
+            self.engine.follow(self.base + "liste", "best")
+            follow = next(iter(self.engine.follows))
+            del names[1]
+            names.insert(0, "yeni.mp4")
+            del names[2:4]
+            self.assertEqual(self.engine.check_follow(follow), {"added": 1})
+            self.assertEqual([j["title"] for j in self.engine.jobs.values()], ["yeni.mp4"])
+            self.assertEqual(self.engine.check_follow(follow), {"added": 0})
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg yok")
+    def test_clip_can_be_paused(self):
+        clip = ROOT / "uzun.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=30", "-c:v", "libx264", "-preset", "ultrafast",
+                        "-b:v", "3M", "-movflags", "+faststart", str(clip)], check=True)
+        Site.data, Site.slow = clip.read_bytes(), .3
+        self.add("k.mp4", start=20, end=29)
+        job = self.engine.jobs[next(iter(self.engine.jobs))]
+        self.later(lambda: list((ROOT / "data/temp" / job["id"]).glob("*.part")))
+        self.engine.pause(job["id"])
+        self.wait("paused", timeout=5)
+        Site.slow = 0
+        self.engine.retry(job["id"])
+        self.assertAlmostEqual(engine.studio.probe("ffmpeg", Path(self.wait("done", "error")["path"]))["duration"], 9, delta=.2)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg yok")
+    def test_shrinking_never_enlarges(self):
+        source, out = ROOT / "minik.mp4", ROOT / "atolye"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=25:d=10", "-f", "lavfi", "-i", "sine=d=10", "-c:v", "libx264",
+                        "-crf", "30", "-c:a", "aac", str(source)], check=True)
+        made = engine.studio.make("ffmpeg", source, out, ROOT / "is", "small", 0, 25, lambda percent: None, lambda: False)
+        self.assertLess(made[0].stat().st_size, source.stat().st_size * 1.15)
+        with mock.patch.object(engine.studio.os, "replace", side_effect=OSError(28, "No space left on device")), self.assertRaises(OSError):
+            engine.studio.make("ffmpeg", source, out, ROOT / "is", "audio", 0, 0, lambda percent: None, lambda: False)
+        self.assertEqual(list(out.iterdir()), made)  # yarım dosya kalmaz
+
+    def test_file_shortened_while_playing_does_not_hang(self):
+        import http.client
+
+        import mediashizu
+        path = ROOT / "oynayan.mp4"
+        path.write_bytes(DATA)
+
+        class Player(mediashizu.Handler):
+            def do_GET(self):
+                self._send_file(path, False)
+
+        server = mediashizu.LocalServer(("127.0.0.1", 0), Player)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=8)
+        connection.request("GET", "/")
+        response = connection.getresponse()
+        os.truncate(path, 1_000_000)
+        with self.assertRaises(http.client.IncompleteRead):
+            response.read()
+        connection.close()
+
+    def test_two_programs_cannot_share_the_same_data(self):
+        code = (f"import sys, time; sys.path.insert(0, {str(Path(engine.__file__).parent)!r}); import mediashizu; "
+                "print(mediashizu.hold_data(.1), flush=True); time.sleep(float(sys.argv[1]))")
+        first = subprocess.Popen([sys.executable, "-W", "ignore", "-c", code, "30"], stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(first.stdout.readline().strip(), "True")
+            second = [sys.executable, "-W", "ignore", "-c", code, "0"]
+            self.assertEqual(subprocess.run(second, capture_output=True, text=True).stdout.strip(), "False")
+        finally:
+            first.kill()
+            first.wait()
+            first.stdout.close()
+        self.assertEqual(subprocess.run(second, capture_output=True, text=True).stdout.strip(), "True")
+
+    def test_hours_window(self):
+        for hours, clock, waits in (("01:00-07:00", "03:00", ""), ("01:00-07:00", "07:00", "hours"),
+                                    ("23:00-06:00", "23:30", ""), ("23:00-06:00", "05:59", ""), ("23:00-06:00", "12:00", "hours")):
+            self.engine.settings["hours"] = hours
+            with mock.patch.object(engine.time, "strftime", return_value=clock):
+                self.assertEqual(self.engine._must_wait(), waits, (hours, clock))
+        for bad in ("25:00-01:00", "01:00-01:00", "x"):
+            with self.assertRaises(engine.UserError):
+                self.engine.update_settings({"hours": bad})
+
+    def test_first_skips_queue_and_hours(self):
+        self.engine.settings.update(hours="01:00-02:00", parallel=1)
+        with mock.patch.object(engine.time, "strftime", return_value="12:00"):
+            for name in ("1.mp4", "2.mp4"):
+                self.add(name)
+            first, second = self.engine.jobs.values()
+            time.sleep(.3)
+            self.assertEqual((first["status"], second["status"]), ("queued", "queued"))
+            self.engine.first(second["id"])
+            self.assertComplete(self.wait("done"))
+            self.assertEqual(first["status"], "queued")
+
+    def test_speed_limit(self):
+        self.engine.settings["limit"] = 5
+        started = time.time()
+        self.add()
+        self.assertComplete(self.wait("done"))
+        self.assertGreater(time.time() - started, 3)
+
+    def test_report_hides_titles_and_paths(self):
+        self.add("yok.mp4")
+        job = self.wait("error")
+        job.update(title="Gizli Başlık", detail=f"ERROR: unable to open {ROOT}/indirilen/Gizli Başlık [abc].mp4: hata")
+        self.assertNotRegex(str(self.engine.diagnostics()["errors"]), "Gizli|abc|" + re.escape(ROOT.name))
+
+    def test_report_hides_links(self):
+        self.add("yok.mp4")
+        self.wait("error")
+        report = json.dumps(self.engine.diagnostics(), ensure_ascii=False)
+        self.assertIn("404", report)
+        self.assertNotIn("yok", report.split("errors")[1])
+
+
+if __name__ == "__main__":
+    unittest.main()

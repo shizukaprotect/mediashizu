@@ -1,0 +1,110 @@
+name: APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["android/**", "web/**", "*.py", "tests/**", "requirements.txt", ".github/workflows/apk.yml"]
+
+# Varsayılan olarak yalnızca okuma; yayımlama yetkisi tek bir işte vardır.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Eylemler etikete değil, değiştirilemeyen sürüm özetine bağlıdır.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.names.outputs.version }}
+      signed: ${{ steps.names.outputs.signed }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          gradle-version: 8.7
+      - name: Derle
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          MEDIASHIZU_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/own.keystore"
+            export MEDIASHIZU_KEYSTORE="$RUNNER_TEMP/own.keystore"
+          else
+            echo "::warning::Gizli imza anahtarı yok, APK herkesin bildiği test anahtarıyla imzalanıyor. Bkz. SECURITY.md"
+          fi
+          gradle -p android --no-daemon assembleRelease
+          rm -f "$RUNNER_TEMP/own.keystore"
+      - name: Denetle ve adlandır
+        id: names
+        env:
+          SIGNED: ${{ secrets.KEYSTORE_BASE64 != '' }}
+        run: |
+          echo "version=$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' engine.py)" >> "$GITHUB_OUTPUT"
+          echo "signed=$SIGNED" >> "$GITHUB_OUTPUT"
+          mkdir apk
+          cp android/app/build/outputs/apk/release/app-arm64-v8a-release.apk apk/MediaShizu.apk
+          cp android/app/build/outputs/apk/release/app-armeabi-v7a-release.apk apk/MediaShizu-eski-telefon.apk
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/34.* | tail -1)
+          for file in apk/*.apk; do
+            "$tools/apksigner" verify --print-certs "$file"
+            if "$tools/aapt" dump badging "$file" | grep -q application-debuggable; then echo "Hata ayıklama açık: $file"; exit 1; fi
+          done
+          (cd apk && sha256sum *.apk > SHA256SUMS)
+          cat apk/SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: apk
+          path: apk
+          retention-days: 3
+
+  publish:
+    needs: build
+    # Herkesin bildiği test anahtarıyla imzalı APK yayımlanmaz.
+    if: needs.build.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: apk
+          path: apk
+      - name: Yayımla
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+          SIGNED: ${{ needs.build.outputs.signed }}
+        run: |
+          tag="v$VERSION"
+          # Aynı sürüm yeniden derlenirse eskisinin üstüne yazılmaz.
+          if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then tag="$tag-$GITHUB_RUN_NUMBER"; fi
+          notes="Çoğu telefon için MediaShizu.apk dosyasını indir. Dosyaların özeti SHA256SUMS içindedir."
+          # Gizli imza anahtarı eklenene kadar ön sürüm olarak işaretlenir (SECURITY.md).
+          extra=""
+          if [ "$SIGNED" != "true" ]; then extra="--prerelease"; notes="$notes Bu APK henüz deneme anahtarıyla imzalıdır."; fi
+          gh release create "$tag" apk/* $extra --target "$GITHUB_SHA" --title "MediaShizu ${tag#v}" --notes "$notes"

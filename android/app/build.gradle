@@ -1,0 +1,79 @@
+plugins { id 'com.android.application' }
+
+def buildNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+
+android {
+    namespace 'com.shizukaprotect.mediashizu'
+    compileSdk 34
+    // Telefondaki AndroidIDE kendi araç sürümünü (ARM) getirir; başka yerde varsayılan kullanılır.
+    if (System.getenv('PREFIX')?.contains('androidide')) buildToolsVersion = '34.0.4'
+
+    defaultConfig {
+        applicationId 'com.shizukaprotect.mediashizu'
+        minSdk 24
+        targetSdk 34
+        versionCode 2000 + buildNumber // depo yeniden kurulup sayaç sıfırlansa da güncelleme geri gitmesin
+        versionName "0.8.0.${buildNumber}"
+    }
+    // Asıl imza anahtarı depoda durmaz; GitHub'daki gizli değerlerden gelir (SECURITY.md).
+    // Anahtar yoksa herkesin bildiği test anahtarı kullanılır, o APK yalnızca denemek içindir.
+    def ownKey = System.getenv('MEDIASHIZU_KEYSTORE')
+    signingConfigs {
+        test {
+            storeFile file('../test.keystore')
+            storePassword 'mediashizu'
+            keyAlias 'test'
+            keyPassword 'mediashizu'
+        }
+        if (ownKey) own {
+            storeFile file(ownKey)
+            storePassword System.getenv('MEDIASHIZU_KEYSTORE_PASSWORD')
+            keyAlias 'mediashizu'
+            keyPassword System.getenv('MEDIASHIZU_KEYSTORE_PASSWORD')
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.test }
+        release {
+            debuggable false
+            minifyEnabled false
+            signingConfig ownKey ? signingConfigs.own : signingConfigs.test
+        }
+    }
+    lint { checkReleaseBuilds false }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    // Python ve FFmpeg çalıştırılabilir dosya olarak diske çıkarılmalı.
+    packaging {
+        jniLibs { useLegacyPackaging true; keepDebugSymbols += '**/*.so' }
+        resources { excludes += ['META-INF/DEPENDENCIES', 'META-INF/*.kotlin_module'] }
+    }
+    splits {
+        abi {
+            enable true
+            reset()
+            include 'arm64-v8a', 'armeabi-v7a'
+            universalApk false
+        }
+    }
+}
+
+// Masaüstüyle aynı Python ve web dosyaları, derlemede uygulamanın içine kopyalanır.
+def appFiles = layout.buildDirectory.dir('generated/mediashizu')
+tasks.register('copyAppFiles', Sync) {
+    from(rootProject.file('..')) {
+        include 'engine.py', 'parts.py', 'studio.py', 'LICENSE', 'LICENSE-3RDPARTY.md', 'mediashizu.py', 'web/**'
+        into 'mediashizu'
+    }
+    into appFiles
+}
+android.sourceSets.main.assets.srcDir appFiles
+tasks.named('preBuild') { dependsOn 'copyAppFiles' }
+
+dependencies {
+    def ytdl = '0.18.1'
+    implementation "io.github.junkfood02.youtubedl-android:library:$ytdl"
+    implementation "io.github.junkfood02.youtubedl-android:ffmpeg:$ytdl"
+}

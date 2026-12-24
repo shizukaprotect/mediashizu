@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Güvenlik açığı · Vulnerability
+    url: https://github.com/shizukaprotect/mediashizu/security/policy
+    about: Herkese açık issue açma, önce SECURITY.md dosyasını oku. · Do not open a public issue, read SECURITY.md first.

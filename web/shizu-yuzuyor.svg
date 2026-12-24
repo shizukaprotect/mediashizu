@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 104"><title>Shizu</title><style>.k{transform-origin:124px 64px;animation:k .45s ease-in-out infinite alternate}@keyframes k{from{transform:rotate(-14deg)}to{transform:rotate(16deg)}}.y{transform-origin:78px 82px;animation:y .7s ease-in-out infinite alternate}@keyframes y{from{transform:rotate(-8deg)}to{transform:rotate(26deg)}}@media(prefers-reduced-motion:reduce){*{animation:none!important}}</style><g transform="matrix(-1 0 0 1 160 0)">
+<path class="k" d="M124 64c6-10 9-18 8-27-1-6 6-8 9-3 2 3 2 6 2 6s3-4 7-4c6 1 5 8 1 11-9 7-11 17-19 27z" fill="#cfc8f7"/>
+<path d="M22 72c0-24 22-34 48-34 28 0 46 12 66 24 4 3 2 8-2 12-9 9-26 17-62 17-32 0-50-5-50-19z" fill="#e6e1ff"/>
+<path class="y" d="M80 80c10 0 18 3 22 9 2 4-2 6-7 5-9-1-18-5-20-9-1-3 1-5 5-5z" fill="#cfc8f7"/>
+<g transform="translate(47 52) scale(1.32)"><path d="M0-22C15-22 25-12 25 3 25 17 14 23 0 23S-25 17-25 3C-25-12-15-22 0-22z" fill="#f4f1ff"/>
+<path d="M-25-2C-25-16-14-23.500 0-23.500S25-16 25-2" fill="none" stroke="#7565f0" stroke-width="3.600" stroke-linecap="round"/>
+<rect x="-29.500" y="-6" width="9" height="16" rx="4.500" fill="#7565f0"/><rect x="20.500" y="-6" width="9" height="16" rx="4.500" fill="#7565f0"/>
+<g fill="#231c47"><ellipse cx="-13" cy="1" rx="4.300" ry="5.200"/><ellipse cx="13" cy="1" rx="4.300" ry="5.200"/></g><g fill="#fff"><circle cx="-11.500" cy="-1" r="1.700"/><circle cx="14.500" cy="-1" r="1.700"/></g><g fill="#ffb3c7"><ellipse cx="-16.500" cy="9.500" rx="3.400" ry="2.200"/><ellipse cx="16.500" cy="9.500" rx="3.400" ry="2.200"/></g>
+<ellipse cx="-5" cy="12" rx="6.600" ry="5.600" fill="#fff"/><ellipse cx="5" cy="12" rx="6.600" ry="5.600" fill="#fff"/>
+<path d="M-3.400 6.200h6.800L0 10.400z" fill="#231c47" stroke="#231c47" stroke-width="2.200" stroke-linejoin="round"/>
+<path d="M-4.200 14.200q2.100 2.400 4.200 0q2.100 2.400 4.200 0" fill="none" stroke="#231c47" stroke-width="1.700" stroke-linecap="round"/></g></g></svg>
