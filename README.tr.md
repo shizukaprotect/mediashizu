@@ -86,6 +86,20 @@ ilerlemenle birlikte denizde yüzer, hepsi bitince suya dalar.
 
 </details>
 
+### Hangi siteler
+
+Bağlantıları [yt-dlp](https://github.com/yt-dlp/yt-dlp) tanır, bu yüzden liste uzundur. Bilinenlerden bazıları:
+
+| Tür | Siteler |
+|---|---|
+| **Video** | YouTube, TikTok, Vimeo, Dailymotion, Bilibili, Puhutv |
+| **Sosyal medya** | Instagram, X (Twitter), Facebook, Reddit, Pinterest, Tumblr, LinkedIn, Bluesky, VK, 9GAG, Snapchat Spotlight, herkese açık Telegram gönderileri |
+| **Yayın** | Twitch, Kick |
+| **Müzik** | SoundCloud, Bandcamp |
+
+Tamamı [yt-dlp'nin site listesinde](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md). Listede olmak her bağlantının ineceği anlamına
+gelmez: siteler değişir, bazıları giriş ister. Netflix ve Spotify gibi kopya korumalı hizmetler desteklenmez.
+
 <a id="atolye"></a>
 
 <img src="docs/assets/readme/h-03-tr.png" width="100%" alt="03 Atölye">

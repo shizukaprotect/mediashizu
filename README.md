@@ -86,6 +86,20 @@ another Android app, and the file goes straight from the site to your device. Wh
 
 </details>
 
+### Supported sites
+
+Links are recognised by [yt-dlp](https://github.com/yt-dlp/yt-dlp), so the list is long. Some well-known ones:
+
+| Type | Sites |
+|---|---|
+| **Video** | YouTube, TikTok, Vimeo, Dailymotion, Bilibili, Puhutv |
+| **Social** | Instagram, X (Twitter), Facebook, Reddit, Pinterest, Tumblr, LinkedIn, Bluesky, VK, 9GAG, Snapchat Spotlight, public Telegram posts |
+| **Streaming** | Twitch, Kick |
+| **Music** | SoundCloud, Bandcamp |
+
+See [yt-dlp's list of sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md) for all of them. Being listed does not mean every link
+will download: sites change and some ask you to sign in. Copy-protected services such as Netflix and Spotify are not supported.
+
 <a id="studio"></a>
 
 <img src="docs/assets/readme/h-03.png" width="100%" alt="03 Studio">
