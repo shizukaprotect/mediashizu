@@ -33,8 +33,6 @@ SAFE_INPUT = ["-format_whitelist", MEDIA_FORMATS, "-protocol_whitelist", "file"]
 SAFE_EXTRAS = ["-format_whitelist", MEDIA_FORMATS + ",ffmetadata,srt,ass,webvtt,ttml,image2,mjpeg,jpeg_pipe,png_pipe,webp_pipe", "-protocol_whitelist", "file"]
 MAX_PARTS = 20
 PLACING = threading.Lock()
-DANCE_SECONDS = 15
-DANCE_FPS = 30
 
 
 def effect_chain(value: int) -> list[str]:
@@ -65,16 +63,6 @@ def probe(ffmpeg: str, source: Path) -> dict:
     }
 
 
-def jpeg_width(path: Path) -> int:
-    """İlk karenin genişliği; bit hızı buna göre seçilir."""
-    with path.open("rb") as file:
-        head = file.read(65536)
-    place = re.search(rb"\xff[\xc0-\xc2]..\x08(..)(..)", head, re.S)
-    if not head.startswith(b"\xff\xd8") or not place:
-        raise StudioError("Kareler okunamadı.")
-    return int.from_bytes(place[2], "big")
-
-
 def free_name(folder: Path, stem: str, ending: str) -> Path:
     for number in range(1, 1000):
         path = folder / f"{stem}{f' ({number})' if number > 1 else ''}{ending}"
@@ -94,15 +82,14 @@ def check(tool: object, start: object, value: object) -> tuple[str, float, int]:
     return tool, float(start or 0), value
 
 
-def make(ffmpeg: str, source: Path, folder: Path, work: Path, tool: str, start: float, value: int, progress, stopped, stem: str = "", sound: Path | None = None) -> list[Path]:
+def make(ffmpeg: str, source: Path, folder: Path, work: Path, tool: str, start: float, value: int, progress, stopped) -> list[Path]:
     """İşlemi yapar ve oluşan dosyaları döndürür. Yarım dosyalar hedef klasöre hiç girmez."""
-    # Dans videosunun kaynağı arka arkaya yazılmış karelerdir, süre bilgisi olmaz.
-    info = {"duration": DANCE_SECONDS, "video": True, "audio": True} if tool == "dance" else probe(ffmpeg, source)
+    info = probe(ffmpeg, source)
     if tool in ("status", "gif", "small") and not info["video"]:
         raise StudioError("Bu dosyada görüntü yok.")
     if tool in ("ringtone", "audio", "effect") and not info["audio"]:
         raise StudioError("Bu dosyada ses yok.")
-    left = info["duration"] - (0 if tool == "dance" else start)
+    left = info["duration"] - start
     if left < .5:
         raise StudioError("Başlangıç, kaydın sonundan önce olmalı.")
     work.mkdir(parents=True, exist_ok=True)
@@ -110,9 +97,8 @@ def make(ffmpeg: str, source: Path, folder: Path, work: Path, tool: str, start: 
     for old in work.iterdir():
         old.unlink()
 
-    def run(arguments: list[str], length: float, base: float = 0, span: float = 100, inputs: list[str] | None = None) -> None:
-        inputs = inputs or ["-ss", str(start), *SAFE_INPUT, "-i", str(source)]
-        command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1", *inputs, *arguments]
+    def run(arguments: list[str], length: float, base: float = 0, span: float = 100) -> None:
+        command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1", "-ss", str(start), *SAFE_INPUT, "-i", str(source), *arguments]
         with open(work / "log.txt", "w+", encoding="utf-8", errors="replace") as log:
             process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=log, stdin=subprocess.DEVNULL, text=True, **FLAGS)
             try:
@@ -130,7 +116,7 @@ def make(ffmpeg: str, source: Path, folder: Path, work: Path, tool: str, start: 
                     process.wait()
                 process.stdout.close()
 
-    stem = (stem or source.stem)[:120].encode("utf-8", "ignore")[:200].decode("utf-8", "ignore")  # dosya adı sınırı bayt sayar
+    stem = source.stem[:120].encode("utf-8", "ignore")[:200].decode("utf-8", "ignore")  # dosya adı sınırı bayt sayar
     video = ["-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac"]
     # Kısa kenar sınırlanır, küçük video büyütülmez; H.264 çift sayılı boyut ister.
     fit = lambda side: (f"scale='if(gt(iw,ih),-2,trunc(min({side},iw)/2)*2)':'if(gt(iw,ih),trunc(min({side},ih)/2)*2,-2)'")  # noqa: E731
@@ -157,14 +143,6 @@ def make(ffmpeg: str, source: Path, folder: Path, work: Path, tool: str, start: 
     elif tool == "audio":
         run(["-vn", "-map", "0:a:0", "-c:a", "libmp3lame", "-b:a", "192k", str(work / "p.mp3")], left)
         made, name, ending = [work / "p.mp3"], stem, ".mp3"
-    elif tool == "dance":
-        chain = [*effect_chain(value)] if value else ["aresample=44100"]
-        rate = min(50, max(8, 14 * (jpeg_width(source) / 1080) ** 2))  # Mbit/sn
-        run(["-map", "0:v:0", "-map", "1:a:0", "-vf", "scale=out_range=tv,format=yuv420p", "-af", ",".join([*chain, f"afade=t=out:st={DANCE_SECONDS - .4}:d=0.4"]),
-             "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-maxrate", f"{rate:.0f}M", "-bufsize", f"{rate * 2:.0f}M", "-c:a", "aac", "-b:a", "192k",
-             "-t", str(DANCE_SECONDS), "-movflags", "+faststart", str(work / "p.mp4")], DANCE_SECONDS,
-            inputs=["-framerate", str(DANCE_FPS), "-f", "mjpeg", "-i", str(source), "-stream_loop", "-1", "-ss", str(start), *SAFE_INPUT, "-i", str(sound)])
-        made, name, ending = [work / "p.mp4"], f"{stem} - Shizu dansı", ".mp4"
     elif tool == "effect":
         title, speed, effect = EFFECTS[value]
         chain = effect_chain(value)

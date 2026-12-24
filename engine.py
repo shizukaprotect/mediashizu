@@ -28,7 +28,7 @@ from yt_dlp.utils import DownloadCancelled, DownloadError, download_range_func, 
 import parts
 import studio
 
-VERSION = "0.8.0"
+VERSION = "0.8.1"
 
 DATA_DIR = Path(os.environ.get("MEDIASHIZU_DATA") or Path.home() / ".mediashizu")
 IS_TERMUX = "com.termux" in os.environ.get("PREFIX", "")
@@ -42,9 +42,6 @@ MAX_HISTORY = 200
 MAX_ERRORS = 500
 MAX_FOLLOWS = 50
 MAX_FAVORITES = 500
-MAX_SONG = 300_000_000
-SONG_TYPES = (".mp3", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".wav", ".mp4", ".m4v", ".webm", ".mkv", ".mov")
-MAX_FILM = 700_000_000  # dans videosunun geçici kareleri
 MAX_SONGS = 400  # yıl özetinde ayrı ayrı sayılan kayıt sayısı
 KNOWN_FOR = 20 * 60  # çözülen bağlantı bu kadar saniye yeniden çözülmeden indirilir
 FOLLOW_SCAN = 1000  # takip edilen listede bakılan öğe sayısı
@@ -291,7 +288,6 @@ class Engine:
         self.stats: dict | None = None
         self.diary: dict[str, dict] = {}  # yıl -> günler ve dinlenenler
         self.checking = threading.Lock()
-        self.song: dict | None = None  # dans için cihazdan seçilen şarkı
         self.known: dict[str, tuple[float, dict]] = {}  # az önce çözülen bağlantılar
         self.startup = ""  # tanılama raporundaki açılış süreleri
         DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -337,11 +333,8 @@ class Engine:
                 job["old"] = job["placing"]
             for key in RUN_ONLY:
                 job.pop(key, None)
-        used = {job.get(key) for job in self.jobs.values() for key in ("source", "sound")}
-        for folder in ("sarki", "dans"):
-            for leftover in (DATA_DIR / folder).glob("*"):
-                if str(leftover) not in used:
-                    leftover.unlink(missing_ok=True)
+        for folder in ("sarki", "dans"):  # 0.8.0'daki dans özelliğinden kalan geçici dosyalar
+            shutil.rmtree(DATA_DIR / folder, ignore_errors=True)
         # Listeden silinmiş indirmelerin yarım parçaları temizlenir.
         for leftover in (DATA_DIR / "temp").glob("*"):
             if leftover.name not in self.jobs:
@@ -1181,111 +1174,29 @@ class Engine:
                 raise UserError(str(error)) from None
             self._add_tool(source, tool, studio.TOOLS[tool], source["path"], start, value)
 
-    def _add_tool(self, source: dict, tool: str, label: str, path: str, start: float, value: int, sound: str = "") -> None:
+    def _add_tool(self, source: dict, tool: str, label: str, path: str, start: float, value: int) -> None:
         job = {
             "id": uuid.uuid4().hex[:12], "url": source["url"], "item": source["item"], "title": source["title"],
             "thumb": source["thumb"], "choice": f"{tool}-{value}-{start:g}", "clip": None, "subtitle": None,
-            "group": source.get("group") or "", "tool": tool, "label": label, "source": path, "sound": sound,
+            "group": source.get("group") or "", "tool": tool, "label": label, "source": path,
             "start": start, "value": value, "status": "queued", "percent": 0, "speed": None, "eta": None, "size": None,
             "path": None, "error": None, "created": time.time(),
         }
         self.jobs[job["id"]] = job
         self.first(job["id"])
 
-    def pick_song(self, name: str, stream, length: int) -> dict:
-        """Dans için cihazdan seçilen şarkıyı geçici olarak saklar; yenisi seçilince eskisi silinir."""
-        ending = Path(name).suffix.lower()
-        if ending not in SONG_TYPES:
-            raise UserError("Bu dosya türü çalınamıyor. MP3, M4A veya MP4 gibi bir dosya seç.")
-        if not self.ffmpeg:
-            raise UserError("Bu işlem için FFmpeg gerekiyor.")
-        folder = DATA_DIR / "sarki"
-        folder.mkdir(parents=True, exist_ok=True)
-        if shutil.disk_usage(folder).free < length + 100 * 1024 ** 2:
-            raise UserError("Şarkı için yeterli yer yok.")
-        path = folder / f"{uuid.uuid4().hex}{ending}"
-        try:
-            with path.open("wb") as file:
-                while length > 0:
-                    chunk = stream.read(min(length, 1 << 18))
-                    if not chunk:
-                        raise UserError("Dosya yarım geldi.")
-                    file.write(chunk)
-                    length -= len(chunk)
-            if not studio.probe(self.ffmpeg, path)["audio"]:
-                raise UserError("Bu dosyada ses yok.")
-        except studio.StudioError as error:
-            path.unlink(missing_ok=True)
-            raise UserError(str(error)) from None
-        except BaseException:
-            path.unlink(missing_ok=True)
-            raise
-        with self.lock:
-            busy = {job.get("sound") for job in self.jobs.values() if job["status"] in ACTIVE}
-            self.song = {"id": "secilen", "url": "shizu:secilen", "item": None, "title": Path(name).stem[:200] or "Şarkım", "thumb": "",
-                         "status": "done", "path": str(path), "size": path.stat().st_size}
-            for old in folder.iterdir():
-                if old != path and str(old) not in busy:
-                    old.unlink(missing_ok=True)
-            return {"title": self.song["title"], "size": self.song["size"]}
-
-    def dance(self, job_id: object, stream, length: int, film: str, part: int, end: bool, start: float = 0, effect: int = 0) -> None:
-        """Arayüzün çizdiği JPEG kareleri parça parça alır; son parça gelince MP4'e çevrilmek üzere sıraya koyar."""
-        if not re.fullmatch(r"[0-9a-f]{32}", film) or not 0 <= part < 1000 or not 0 <= start < 1e6 or effect not in (0, *studio.EFFECTS):
-            raise UserError("Geçersiz istek.")
-        with self.lock:
-            if job_id == "ritim":  # uygulamanın kendi ritmi
-                source = {"url": "shizu:ritim", "item": None, "title": "Shizu'nun ritmi", "thumb": "", "status": "done"}
-                sound = Path(__file__).resolve().parent / "web" / "shizu-ritmi.mp3"
-            else:
-                source = self.song if job_id == "secilen" and self.song else self._get(job_id)
-                if source["status"] != "done":
-                    raise UserError("Önce indirme bitmeli.")
-                sound = self.file_path(job_id)
-            if not self.ffmpeg:
-                raise UserError("Bu işlem için FFmpeg gerekiyor.")
-        folder = DATA_DIR / "dans"
-        folder.mkdir(parents=True, exist_ok=True)
-        for old in folder.iterdir():  # yarıda kalmış eski çizimler
-            if time.time() - old.stat().st_mtime > 3600:
-                old.unlink(missing_ok=True)
-        path = folder / f"{film}.mjpeg"
-        if part and not path.exists():
-            raise UserError("Çizim yarıda kaldı, yeniden dene.")
-        if (path.stat().st_size if part else 0) + length > MAX_FILM or shutil.disk_usage(folder).free < length + 300 * 1024 ** 2:
-            path.unlink(missing_ok=True)
-            raise UserError("Video için yeterli yer yok.")
-        try:
-            with path.open("ab" if part else "wb") as file:
-                while length > 0:
-                    chunk = stream.read(min(length, 1 << 18))
-                    if not chunk:
-                        raise UserError("Kayıt yarım geldi.")
-                    file.write(chunk)
-                    length -= len(chunk)
-            if end:
-                with path.open("rb") as file:
-                    if file.read(2) != b"\xff\xd8":
-                        raise UserError("Kareler okunamadı.")
-                with self.lock:
-                    self._add_tool(source, "dance", "Dans videosu", str(path), start, effect, str(sound))
-        except BaseException:
-            path.unlink(missing_ok=True)
-            raise
-
     def _run_tool(self, job: dict, temp: Path) -> None:
         def progress(percent: float) -> None:
             with self.lock:
                 job["percent"] = round(min(99, percent), 1)
 
+        if job["tool"] not in studio.TOOLS:
+            raise UserError("Bu özellik artık yok.")
         source = Path(job["source"])
         if not source.is_file():
             raise UserError("Kaynak dosya taşınmış veya silinmiş.")
         made = studio.make(self.ffmpeg, source, self._home(job), temp, job["tool"], job["start"], job["value"],
-                           progress, lambda: job["id"] in self.cancelled, sanitize_filename(job["title"]) if job["tool"] == "dance" else "",
-                           Path(job["sound"]) if job.get("sound") else None)
-        if job["tool"] == "dance":
-            source.unlink(missing_ok=True)
+                           progress, lambda: job["id"] in self.cancelled)
         with self.lock:
             job.update(status="done", percent=100, path=str(made[0]), files=[str(p) for p in made],
                        size=sum(p.stat().st_size for p in made), error=None, detail=None)
@@ -1415,7 +1326,7 @@ class Engine:
             self._save()
 
     def file_path(self, job_id: object, number: int = 0) -> Path:
-        job = self.song if job_id == "secilen" and self.song else self._get(job_id)
+        job = self._get(job_id)
         files = job.get("files") or [job["path"] or ""]
         path = Path(files[number] if 0 <= number < len(files) else "")
         if not path.is_file():

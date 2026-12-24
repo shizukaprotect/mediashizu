@@ -581,7 +581,6 @@ function savePlace() {
   remember("places", JSON.stringify(Object.fromEntries(Object.entries(saved).slice(-100))));
 }
 function neighbour(step) {
-  if (player.job?.guest) return null;
   const jobs = playable();
   if ($("order").value === "mix" && jobs.length > 1) {
     if (step < 0) return jobs.find((job) => job.id === player.played.at(-2)) || null;
@@ -591,13 +590,10 @@ function neighbour(step) {
   const index = jobs.findIndex((job) => job.id === player.job?.id);
   return index < 0 ? null : jobs[index + step] || null;
 }
-/** Uygulamayla gelen, tamamen bilgisayarda üretilmiş ritim; indirme kaydı değildir. */
-const RHYTHM = { id: "ritim", title: "Shizu'nun ritmi", choice: "mp3-192", status: "done", thumb: "", guest: true, rhythm: true, file: "/shizu-ritmi.mp3" };
-function play(job, dancing = false, part = 0) {
+function play(job, part = 0) {
   job = state.jobs.find((fresh) => fresh.id === job.id) || job; // satır eski kaydı tutuyor olabilir
   savePlace();
   reportListening();
-  dance.cancel();
   if (!$("player").open) {
     player.favorites = Boolean(job.fav) && document.querySelector("[name=filter]:checked").value === "fav" && location.hash === "#liste";
     player.played = [];
@@ -613,26 +609,19 @@ function play(job, dancing = false, part = 0) {
   $("player-error").hidden = true;
   video.hidden = false;
   video.poster = AUDIO_NAMES[job.choice] && /^https:/.test(job.thumb) ? job.thumb : "";
-  player.dancing = dancing || Boolean(job.guest);
-  video.src = job.file || "/api/media?id=" + job.id + (part ? "&n=" + part : "");
-  video.loop = Boolean(job.guest);
+  video.src = "/api/media?id=" + job.id + (part ? "&n=" + part : "");
   $("previous").disabled = part === 0 && !neighbour(-1);
   $("next").disabled = part === parts - 1 && !neighbour(1);
   if (!$("player").open) $("player").showModal();
   if ("mediaSession" in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: job.title, artist: "MediaShizu", artwork: [{ src: "/icon-512.png", sizes: "512x512" }] });
-  const music = (player.dancing || Boolean(AUDIO_NAMES[job.choice])) && stage.open();
+  const music = Boolean(AUDIO_NAMES[job.choice]) && stage.open();
   if (!music) $("stage").hidden = true;
   $("player").classList.toggle("music", music);
   $("player").classList.toggle("sound", !music && Boolean(AUDIO_NAMES[job.choice]) && !video.poster);
-  $("moves-label").hidden = !music;
-  $("dance-row").hidden = !music;
-  $("song-row").hidden = !music;
-  $("dance").hidden = $("dance-note").hidden = $("film-label").hidden = !dance.possible();
-  $("best-part").hidden = Boolean(job.rhythm);
-  $("effect-row").hidden = !player.effect || Boolean(job.guest);
+  $("effect-row").hidden = !player.effect;
   $("effect-note").textContent = "";
   showOptions();
-  if (music || player.effect) sound.wire();
+  if (player.effect) sound.wire();
   video.play().catch(() => { /* otomatik oynatma kapalı olabilir */ });
 }
 /** Kapalıyken de hangi seçeneklerin açık olduğu düğmede görünür. */
@@ -640,7 +629,6 @@ function showOptions() {
   const chosen = (id) => $(id).selectedOptions[0].textContent;
   const active = [
     player.effect ? document.querySelector("[name=effect]:checked").parentNode.textContent : "",
-    $("moves-label").hidden || $("moves").value === "crazy" ? "" : chosen("moves"),
     $("rate").value === "1" ? "" : chosen("rate"),
     { mix: "Karışık", one: "Tekrar" }[$("order").value],
     $("sleep").value === "0" ? "" : "Uyku",
@@ -650,7 +638,7 @@ function showOptions() {
 $("player-options").addEventListener("change", showOptions);
 function step(direction) {
   const part = player.part + direction;
-  if (part >= 0 && part < (player.job?.files?.length || 1)) return play(player.job, false, part);
+  if (part >= 0 && part < (player.job?.files?.length || 1)) return play(player.job, part);
   const job = neighbour(direction);
   if (job) play(job);
 }
@@ -674,7 +662,7 @@ $("order").onchange = () => {
 /** Dinlenen süreyi yıl özeti için bu cihazdaki motora bildirir. */
 function reportListening() {
   const seconds = Math.min(60, player.heard);
-  if (player.job && !player.job.guest && seconds >= 3) api("listened", { id: player.job.id, seconds }).catch(() => { /* kayıt listeden silinmiş olabilir */ });
+  if (player.job && seconds >= 3) api("listened", { id: player.job.id, seconds }).catch(() => { /* kayıt listeden silinmiş olabilir */ });
   player.heard = 0;
 }
 $("video").addEventListener("timeupdate", () => {
@@ -700,9 +688,9 @@ $("video").onerror = () => {
   $("player-error").hidden = false;
 };
 
-/** Oynatıcı sesini efektlerden ve Shizu'nun dinlediği ölçerden geçirir. */
+/** Oynatıcı sesini efektlerden geçirir. */
 const sound = {
-  nodes: null, level: 0, usual: 0,
+  nodes: null,
   async wire() {
     audio ||= new AudioContext();
     if (audio.state !== "running") await audio.resume();
@@ -716,7 +704,7 @@ const sound = {
     };
     const source = audio.createMediaElementSource($("video"));
     const bass = make("BiquadFilter", { frequency: 95, gain: 0 }), pan = make("StereoPanner"), wet = make("Gain", { gain: 0 });
-    const turn = make("Oscillator", { frequency: .1 }), width = make("Gain", { gain: 0 }), out = make("Gain"), tap = make("Gain"), meter = make("Analyser");
+    const turn = make("Oscillator", { frequency: .1 }), width = make("Gain", { gain: 0 }), out = make("Gain"), tap = make("Gain");
     const limit = make("DynamicsCompressor", { threshold: -3, ratio: 12, knee: 3, attack: .003, release: .2 });
     const room = audio.createConvolver(), echo = audio.createBuffer(2, audio.sampleRate * 2.2, audio.sampleRate);
     for (const channel of [0, 1]) {
@@ -725,16 +713,13 @@ const sound = {
     }
     room.buffer = echo;
     bass.type = "lowshelf";
-    meter.fftSize = 1024;
-    meter.smoothingTimeConstant = .4;
     source.connect(bass).connect(pan).connect(out);
     pan.connect(room).connect(wet).connect(out);
     turn.connect(width).connect(pan.pan);
     turn.start();
     tap.connect(audio.destination);
     out.connect(tap);
-    source.connect(meter);
-    this.nodes = { bass, width, wet, out, tap, limit, meter, bins: new Uint8Array(meter.frequencyBinCount) };
+    this.nodes = { bass, width, wet, out, tap, limit };
     this.apply();
   },
   apply() {
@@ -749,22 +734,10 @@ const sound = {
     if (effect) out.connect(limit).connect(tap);
     else out.connect(tap);
   },
-  /** Vuruş yakalanınca true döner. */
-  beat() {
-    if (!this.nodes) return false;
-    const { meter, bins } = this.nodes;
-    meter.getByteFrequencyData(bins);
-    const level = (bins[1] + bins[2] + bins[3]) / 3, rising = level > this.level;
-    this.usual += (level - this.usual) * .06;
-    this.level = level;
-    return rising && level > 70 && level > this.usual * 1.08;
-  },
 };
-$("moves").value = ["calm", "seal"].includes(remember("moves")) ? remember("moves") : "crazy";
-$("moves").onchange = () => remember("moves", $("moves").value);
 $("effects").onchange = async () => {
   player.effect = Number(document.querySelector("[name=effect]:checked").value);
-  $("effect-row").hidden = !player.effect || Boolean(player.job?.guest);
+  $("effect-row").hidden = !player.effect;
   $("effect-note").textContent = "";
   applyRate();
   await sound.wire();
@@ -812,10 +785,9 @@ $("video").onplay = () => {
   if (sound.nodes && audio.state !== "running") audio.resume();
 };
 
-/** Müzik çalarken Shizu'nun dans ettiği sahne. */
+/** Müzik çalarken Shizu'nun yüzdüğü sahne. */
 const stage = {
-  frame: 0, last: 0, time: 0, bounce: 0, dance: 0, failed: false, asleep: false, busy: false, drawing: false,
-  groove: 0, wild: false, phase: 0, tempo: .5, heard: 0, gaps: [],
+  frame: 0, last: 0, time: 0, failed: false, asleep: false, drawing: false,
   open() {
     const ready = !this.failed && painter.status !== "failed" && remember("three") !== "0";
     if (ready) painter.begin();
@@ -827,7 +799,6 @@ const stage = {
     this.failed = true;
     $("stage").hidden = true;
     $("player").classList.remove("music");
-    $("moves-label").hidden = true;
   },
   tick(now) {
     this.frame = 0;
@@ -836,317 +807,19 @@ const stage = {
     const gap = this.last ? now - this.last : 33;
     if (gap < 8) return;
     this.last = now;
-    const playing = !$("video").paused, still = ocean.still.matches, step = Math.min(gap, 100) / 1000;
-    const beat = playing && !still && sound.beat();
-    if (beat) this.follow(now);
-    // Dans, bulunan tempoda kesintisiz sürer; vuruş kaçsa da durmaz.
-    if (playing && !still) this.phase += step / this.tempo;
-    const seal = playing && !still && !this.asleep && $("moves").value === "seal";
-    if (player.job?.rhythm) this.phase = $("video").currentTime / .5; // kendi ritminde her hareket sesle aynı anda
-    const wild = playing && !still && !this.asleep && $("moves").value === "crazy";
-    if (wild && !this.wild && !player.job?.rhythm) this.phase = 0; // dans baştan başlar
-    this.wild = wild;
-    this.groove += ((seal ? 1 : 0) - this.groove) * Math.min(1, step * 3);
-    if (beat) this.bounce = 1;
-    else this.bounce *= Math.exp(-step / .16);
-    this.dance += ((playing && !still ? 1 : 0) - this.dance) * Math.min(1, step * 4);
-    if (!still) this.time += step * (1 + this.dance * .5);
-    // Dans videosu çekilirken iki sahne birden çizilmez; kayıttaki kare gösterilir.
-    if (this.busy || this.drawing || !pace.free(now)) return;
+    if (!ocean.still.matches) this.time += Math.min(gap, 100) / 1000;
+    if (this.drawing || !pace.free(now)) return;
     this.drawing = true;
-    painter.paint($("stage"), ...pace.size($("stage")), this.look(.5)).then((drawn) => {
+    const look = { ...world(), time: this.time, progress: .5, closed: +(this.asleep || this.time % 4.3 > 4.15) };
+    painter.paint($("stage"), ...pace.size($("stage")), look).then((drawn) => {
       this.drawing = false;
       if (drawn) pace.note(now, drawn.spent);
     });
   },
-  /**
-   * Çılgın fok dansı, 24 vuruşluk döngü: 4 vuruş bağırır, 12 vuruş yüzgeçleri yerde kuyruğunu savurur,
-   * 8 vuruşta kendi çevresinde 5 tur atar.
-   */
-  crazy(phase = this.phase) {
-    const beat = ((phase % 24) + 24) % 24, ease = (from, to) => { const x = Math.min(1, Math.max(0, (beat - from) / (to - from))); return x * x * (3 - 2 * x); };
-    const shout = 1 - ease(3.6, 4.1) + ease(23.7, 24), swing = ease(4, 4.8) * (1 - ease(15.4, 16)), turn = ease(15.7, 16.3) * (1 - ease(23.3, 23.9));
-    const shake = Math.sin(beat * Math.PI * 8) * .03;
-    return {
-      ice: true, mouth: Math.min(1, shout) * (.86 + .14 * Math.cos(beat * Math.PI * 4)), low: .75 * Math.min(1, shout) + .1 * swing * Math.abs(Math.sin(beat * Math.PI)),
-      nose: .08 + shake * shout + .50 * swing + .38 * turn, wiggle: swing * .85 * Math.sin((beat - 4) * Math.PI * 2) + .34 * turn,
-      tail: turn + .25 * swing * Math.abs(Math.cos(beat * Math.PI * 2)), spin: 10 * Math.PI * ease(15.8, 23.8) * .35 + 10 * Math.PI * Math.min(1, Math.max(0, (beat - 16) / 7.6)) * .65,
-      zoom: 1.12 - .22 * Math.min(1, shout) * Math.min(1, beat / 3.6 + (beat > 20 ? 1 : 0)), closed: 0, smile: 0, beat: 0, dance: 0, groove: 0,
-    };
-  },
-  /** Vuruşların arasından tempoyu bulur ve zıplamayı vuruşa yaklaştırır. */
-  follow(now) {
-    const gap = (now - this.heard) / 1000;
-    if (gap < .24) return;
-    this.heard = now;
-    if (gap < 1.6) {
-      this.gaps = [...this.gaps, gap].slice(-9);
-      let tempo = [...this.gaps].sort((a, b) => a - b)[this.gaps.length >> 1];
-      while (tempo > .8) tempo /= 2;
-      while (tempo < .4) tempo *= 2;
-      this.tempo += (tempo - this.tempo) * .35;
-    }
-    const off = this.phase - Math.round(this.phase); // vuruşta suya değer
-    this.phase -= off * .3;
-  },
-  /** Dikey dans videosu için daha geriden bakar. */
-  portrait(phase, time, tempo) {
-    const move = $("moves").value, frac = phase - Math.floor(phase);
-    if (move === "crazy") { const look = this.crazy(phase); return { ...world(), time, ...look, zoom: look.zoom * 1.24 }; }
-    const seal = move === "seal";
-    return { ...world(), time, progress: .4, zoom: 1.55, groove: +seal, dance: +!seal, beat: seal ? 0 : Math.exp(-frac * tempo / .16), phase, closed: +(time % 4.3 > 4.15), smile: +!seal };
-  },
-  look(progress) {
-    if (this.wild) return { ...world(), time: this.time, ...this.crazy() };
-    return { ...world(), time: this.time, progress, beat: this.bounce * (1 - this.groove), dance: this.dance * (1 - this.groove), groove: this.groove, phase: this.phase % 2000, closed: +(this.asleep || this.time % 4.3 > 4.15), smile: +(this.dance > .5 && this.groove < .5) };
-  },
 };
 
-/**
- * Dans videosu canlı kaydedilmez: 450 kare tek tek tam çözünürlükte çizilir, sesle birlikte bu cihazda MP4'e çevrilir.
- * Böylece görüntü, telefonun o anki hızından etkilenmez.
- */
-const dance = {
-  film: null,
-  possible() { return Boolean(state.ffmpeg && !state.remote); },
-  say(text) { $("dance-note").textContent = text; },
-  cancel() { if (this.film) this.film.cancelled = true; },
-  /** Şarkıyı düşük kalitede belleğe açar. Çok uzun kayıt belleğe sığmayabileceği için boş döner. */
-  async decode(job, rate) {
-    if (job.size > 60e6 || $("video").duration > 1200) return null;
-    if (this.opened?.id === job.id + job.title) return this.opened.whole;
-    const response = await fetch("/api/media?id=" + job.id);
-    if (!response.ok) return null;
-    const whole = await new OfflineAudioContext(1, 1, rate).decodeAudioData(await response.arrayBuffer());
-    this.opened = { id: job.id + job.title, whole };
-    return whole;
-  },
-  /** En yüksek enerjili 15 saniyeyi bulur; bu çoğu şarkıda nakarattır. */
-  async bestPart(job) {
-    const rate = 11025, whole = await this.decode(job, rate);
-    if (!whole || whole.duration < 20) return null;
-    const data = whole.getChannelData(0), levels = [];
-    for (let i = 0; i + rate <= data.length; i += rate) {
-      let sum = 0;
-      for (let k = i; k < i + rate; k += 4) sum += data[k] * data[k];
-      levels.push(Math.sqrt(sum * 4 / rate));
-    }
-    let best = { level: 0, at: 0 };
-    for (let at = 0; at + 15 <= levels.length; at++) {
-      const level = levels.slice(at, at + 15).reduce((sum, value) => sum + value, 0) + 2 * Math.max(0, levels[at] - (levels[at - 1] ?? levels[at])); // girişi belirgin olan bölüm öne geçer
-      if (level > best.level * 1.002) best = { level, at };
-    }
-    return (await this.listen(job, best.at, 15)).first;
-  },
-  /** Şarkının seçilen bölümündeki vuruşları bulur: tempo saniye, first ilk vuruşun şarkıdaki yeri. */
-  async listen(job, start, length) {
-    if (job.rhythm) return { tempo: .5, first: Math.ceil(start / 12) * 12 - (start % 12 ? 12 : 0) };
-    const live = { tempo: stage.tempo, first: start };
-    try {
-      const rate = 11025, whole = await this.decode(job, rate);
-      if (!whole) return live;
-      const from = Math.max(0, start - 4), data = whole.getChannelData(0).subarray(Math.floor(from * rate), Math.floor((start + length + 4) * rate));
-      const hop = 110, energy = [];
-      let low = 0;
-      for (let i = 0; i + hop <= data.length; i += hop) {
-        let sum = 0;
-        for (let k = i; k < i + hop; k++) { low += (data[k] - low) * .085; sum += low * low; } // yaklaşık 150 Hz altı
-        energy.push(Math.log(1e-5 + sum / hop));
-      }
-      const rises = energy.map((value, i) => Math.max(0, value - (energy[i - 2] ?? value))), step = hop / rate;
-      let best = { score: 0 };
-      for (let tempo = .4; tempo < .8; tempo += .001) {
-        for (let first = 0; first < tempo; first += .012) {
-          let sum = 0, count = 0;
-          for (let at = first; at < rises.length * step - .03; at += tempo) { const i = Math.round(at / step); sum += Math.max(rises[i] || 0, rises[i + 1] || 0); count++; }
-          if (sum / count > best.score) best = { score: sum / count, tempo, first };
-        }
-      }
-      if (!best.score) return live;
-      return { tempo: best.tempo, first: from + best.first + Math.ceil((start - from - best.first) / best.tempo - .05) * best.tempo };
-    } catch {
-      return live;
-    }
-  },
-  async start() {
-    if (this.film) return this.cancel();
-    const job = player.job, video = $("video"), film = this.film = { cancelled: false }, effect = player.effect;
-    const FRAMES = 450, FPS = 30, speed = { 1: .85, 2: 1.25 }[effect] || 1, wanted = Number($("film-size").value);
-    const name = [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-    const wasPlaying = !video.paused, wait = (seconds) => (seconds < 90 ? `${Math.max(1, Math.round(seconds))} sn` : `${Math.round(seconds / 60)} dk`);
-    video.pause();
-    stage.busy = true;
-    $("film-size").disabled = true;
-    $("dance").textContent = "Vazgeç";
-    this.say("Şarkının ritmi bulunuyor…");
-    try {
-      if (!await painter.begin()) throw new Error("Shizu çizilemedi.");
-      const start = job.rhythm ? Math.floor(video.currentTime / 12) * 12 % 36 : Math.max(0, Math.min(video.currentTime, (video.duration || 0) - 15 * speed));
-      const { tempo, first } = await this.listen(job, start, 15 * speed);
-      const look = (index) => stage.portrait(Math.max(0, (start + index / FPS * speed - first) / tempo), 2 + index / FPS, tempo);
-      // Seçilen boyut bu cihaza büyük gelirse bir küçüğü denenir.
-      let width = 0, shoot = null, trial = null;
-      for (width of [2160, 1440, 1080, 720].filter((size) => size <= wanted)) {
-        if (film.cancelled) return this.say("Vazgeçildi.");
-        this.say(`${width === 2160 ? "4K" : width + "p"} hazırlanıyor…`);
-        shoot = { strips: width > 1440 ? 12 : 5, extra: 4, quality: { 720: .95, 1080: .93, 1440: .9, 2160: .84 }[width], view: true };
-        trial = await painter.openFilm(this.plate(job, width), Math.round(width * .236), Math.round(width * 7 / 6))
-          && await painter.shoot(look(0), { ...shoot, check: true }) && await painter.shoot(look(1), shoot);
-        if (trial) break;
-        await painter.closeFilm();
-      }
-      if (!trial) throw new Error("Video bu cihazda çizilemedi.");
-      const smaller = width < wanted ? `Seçtiğin kalite bu cihaza büyük geldi, ${width}p yapılıyor. ` : "";
-      if (trial.spent < 45) shoot.extra = 8; // hızlı cihazda kenarlar daha da pürüzsüz
-      this.say(`${smaller}Yaklaşık ${wait(trial.spent * FRAMES / 1000)} sürecek.`);
-      const began = performance.now(), waiting = [];
-      let batch = [], size = 0, part = 0, sent = 0, uploading = Promise.resolve();
-      for (let index = 0; index < FRAMES; index++) {
-        // Bir kare sıkıştırılırken sıradaki çizilir.
-        while (sent < FRAMES && waiting.length < 3) { waiting.push(painter.shoot(look(sent), { ...shoot, view: sent % 4 === 0 })); sent++; }
-        const shot = await waiting.shift();
-        if (film.cancelled) return this.say("Vazgeçildi.");
-        if (!shot) throw new Error("Çizim yarıda kaldı. Daha düşük bir kalite dene.");
-        if (shot.image) { this.preview(shot.image); shot.image.close?.(); }
-        batch.push(shot.blob);
-        size += shot.blob.size;
-        const past = (performance.now() - began) / 1000, left = past / (index + 1) * (FRAMES - index - 1);
-        this.say(`${smaller}Çiziliyor: %${Math.floor((index + 1) / FRAMES * 100)}` + (index > 8 && left > 2 ? `, yaklaşık ${wait(left)} kaldı.` : ".") + " Ekranı açık tut.");
-        const end = index === FRAMES - 1;
-        if (end || size > 10e6) {
-          await uploading;
-          uploading = this.upload(new Blob(batch), { id: job.id, film: name, part: part++, end: +end, start: start.toFixed(3), effect });
-          uploading.catch(() => { /* hata bir sonraki beklemede yakalanır */ });
-          batch = [];
-          size = 0;
-        }
-      }
-      await uploading;
-      this.say("Çizim bitti, video listede hazırlanıyor.");
-      await refreshState();
-    } catch (error) {
-      this.say(error.message || "Video yapılamadı.");
-    } finally {
-      await painter.closeFilm();
-      this.film = null;
-      stage.busy = false;
-      $("film-size").disabled = false;
-      $("dance").textContent = "Dans videosu yap";
-      if (wasPlaying && player.job === job) video.play().catch(() => { /* kullanıcı kapatmış olabilir */ });
-    }
-  },
-  async upload(body, query) {
-    const response = await fetch("/api/dance?" + new URLSearchParams(query), { method: "POST", headers: { "X-MediaShizu": "1" }, body });
-    if (!response.ok) throw new Error((await response.json()).error);
-  },
-  /** Videonun değişmeyen zemini: renk geçişi, şarkının adı ve uygulamanın adı. */
-  plate(job, width) {
-    const height = width * 16 / 9, unit = width / 1080, canvas = el("canvas", { width, height }), pen = canvas.getContext("2d"), font = getComputedStyle(document.body).fontFamily;
-    const sky = pen.createLinearGradient(0, 0, 0, height);
-    sky.addColorStop(0, "#1b1a3f");
-    sky.addColorStop(1, "#4a43b8");
-    pen.fillStyle = sky;
-    pen.fillRect(0, 0, width, height);
-    pen.textAlign = "center";
-    pen.fillStyle = "#fff";
-    pen.font = `750 ${66 * unit}px ${font}`;
-    pen.fillText(shorten(pen, job.title, 960 * unit), width / 2, 1650 * unit);
-    pen.fillStyle = "#b9b3ff";
-    pen.font = `700 ${42 * unit}px ${font}`;
-    pen.fillText("MediaShizu", width / 2, 1785 * unit);
-    return canvas;
-  },
-  /** Çizilen kareyi oynatıcıda gösterir. */
-  preview(scene) {
-    const view = $("stage"), wide = view.height * .857, front = view.getContext("2d");
-    front.fillStyle = "#1b1a3f";
-    front.fillRect(0, 0, view.width, view.height);
-    front.drawImage(scene, (view.width - wide) / 2, 0, wide, view.height);
-  },
-};
-function shorten(pen, text, width) {
-  if (pen.measureText(text).width <= width) return text;
-  while (text && pen.measureText(text + "…").width > width) text = text.slice(0, -1);
-  return text + "…";
-}
-$("best-part").onclick = async () => {
-  const job = player.job, button = $("best-part");
-  button.disabled = true;
-  dance.say("Şarkı dinleniyor…");
-  $("dance-note").scrollIntoView({ block: "nearest" });
-  try {
-    const at = await dance.bestPart(job);
-    if (player.job !== job) return;
-    if (at === null) return dance.say("Bulunamadı, istediğin yere elle getir.");
-    $("video").currentTime = at;
-    stage.wild = false; // dans buradan baştan başlar
-    $("video").play().catch(() => { /* kullanıcı durdurmuş olabilir */ });
-    dance.say(`${clock(at) || "0:00"} seçildi. Video buradan başlayacak.`);
-  } catch {
-    dance.say("Şarkı okunamadı, istediğin yere elle getir.");
-  } finally {
-    button.disabled = false;
-  }
-};
-
-// ---------- şarkı seçme ----------
-function openSongs() {
-  $("song-error").hidden = true;
-  $("song-words").value = "";
-  $("song-file").hidden = state.remote || !state.ffmpeg;
-  listSongs();
-  $("songs").showModal();
-}
-function listSongs() {
-  const words = $("song-words").value.trim().toLocaleLowerCase("tr");
-  const all = state.jobs.filter((job) => job.status === "done" && !job.missing && !["gif", "dance", "status", "ringtone"].includes(job.tool));
-  const found = all.filter((job) => job.title.toLocaleLowerCase("tr").includes(words)).slice(0, 100);
-  $("song-search").hidden = all.length < 8;
-  $("song-empty").hidden = found.length > 0;
-  $("song-empty").textContent = all.length ? "Bu adla bir şey yok." : "Henüz indirdiğin bir şey yok. Bir şarkı indirirsen burada görünür.";
-  $("song-list").replaceChildren(...found.map((job) => el("li", {}, el("button", { type: "button", onclick: () => pickSong(job) }, cover(job.thumb), el("span", { textContent: job.title })))));
-}
-function pickSong(job) {
-  $("songs").close();
-  $("moves").value = "crazy";
-  play(job, true);
-}
-$("song-words").oninput = listSongs;
-$("songs-close").onclick = () => $("songs").close();
-$("song-own").onclick = () => pickSong(RHYTHM);
-$("song-file").onclick = () => $("song-input").click();
-$("song-change").onclick = openSongs;
-$("song-input").onchange = async (event) => {
-  const file = event.target.files[0], button = $("song-file");
-  event.target.value = ""; // aynı dosya yeniden seçilebilsin
-  if (!file) return;
-  $("song-error").hidden = true;
-  button.disabled = true;
-  button.textContent = "Hazırlanıyor…";
-  try {
-    const response = await fetch("/api/song?" + new URLSearchParams({ name: file.name }), { method: "POST", headers: { "X-MediaShizu": "1" }, body: file });
-    const answer = await response.json();
-    if (!response.ok) throw new Error(answer.error);
-    pickSong({ id: "secilen", title: answer.title, size: answer.size, choice: "mp3-192", status: "done", thumb: "", guest: true, file: "/api/media?id=secilen&v=" + Date.now() });
-  } catch (error) {
-    $("song-error").textContent = error.message || "Dosya açılamadı.";
-    $("song-error").hidden = false;
-  } finally {
-    button.disabled = false;
-    button.textContent = "Cihazdan seç";
-  }
-};
-if ([...$("film-size").options].some((option) => option.value === remember("film-size"))) $("film-size").value = remember("film-size");
-$("film-size").onchange = () => remember("film-size", $("film-size").value);
-$("dance").onclick = () => dance.start().catch((error) => dance.say(error.message));
-/** Çizim sürerken oynatıcı yanlışlıkla kapanmaz. */
-async function leavePlayer() {
-  if (dance.film && !await ask("Çizim sürüyor", "Oynatıcıyı kapatırsan dans videosu yarıda kalır.", [["stop", "Çizimi durdur ve kapat", "outline danger"]])) return;
-  $("player").close();
-}
-$("close-player").onclick = leavePlayer;
-$("player").addEventListener("cancel", (event) => { if (dance.film) { event.preventDefault(); leavePlayer(); } });
-$("player").addEventListener("close", () => { savePlace(); reportListening(); dance.cancel(); $("player-options").open = false; player.job = null; stage.asleep = false; $("video").removeAttribute("src"); $("video").load(); });
+$("close-player").onclick = () => $("player").close();
+$("player").addEventListener("close", () => { savePlace(); reportListening(); $("player-options").open = false; player.job = null; stage.asleep = false; $("video").removeAttribute("src"); $("video").load(); });
 
 async function removeDone(job) {
   const answer = await ask("Kaldır", job.title, [["remove", "Yalnızca listeden kaldır", "outline"], ...(state.remote ? [] : [["delete-file", "Dosyayı da kalıcı olarak sil", "outline danger"]])]);
@@ -1431,35 +1104,12 @@ const painter = {
       return false;
     }
   },
-  /** Dans videosunun değişmeyen zeminini çizime hazırlar. */
-  async openFilm(plate, top, tall) {
-    if (this.worker) {
-      const image = await createImageBitmap(plate);
-      return (await this.send({ plate: image, top, tall }, [image])).ok;
-    }
-    try { this.film = new ShizuFilm(this.scene, plate, top, tall); return true; } catch { return false; }
-  },
-  /** Bir kare çizer; olmazsa null döner ama 3B kapanmaz, daha küçük boyut denenebilir. */
-  async shoot(options, shoot) {
-    options = { cup: CUPS[cup][3], ...outfit, ...options };
-    if (this.worker) { const shot = await this.send({ options, shoot }); return shot.ok ? shot : null; }
-    try {
-      const shot = await this.film.shoot(options, shoot);
-      if (!shot || (shoot.check && this.film.blank)) return null;
-      return { ...shot, blob: await shot.blob };
-    } catch { return null; }
-  },
-  async closeFilm() {
-    if (this.worker) await this.send({ close: true });
-    this.film?.close();
-    this.film = null;
-  },
-  send(message, transfer = []) {
+  send(message) {
     if (!this.worker) return Promise.resolve({ ok: false });
     return new Promise((done) => {
       const id = ++this.last;
       this.jobs.set(id, done);
-      this.worker.postMessage({ id, ...message }, transfer);
+      this.worker.postMessage({ id, ...message });
     });
   },
   /** 3B bir daha denenmez; her yer düz görsele döner. */
@@ -1531,7 +1181,7 @@ const mirror = {
     $("strip-mirror").hidden = true;
     $("strip-mirror").previousElementSibling.hidden = false;
     $("flat-note").hidden = false;
-    $("gear").hidden = $("card").hidden = $("sticker").hidden = $("crazy").hidden = true; // 3B kapalıysa aksesuarlar görünmez
+    $("gear").hidden = $("card").hidden = $("sticker").hidden = true; // 3B kapalıysa aksesuarlar görünmez
   },
   /** Son görünümü çizer. Çizim sürerken gelen istekler birikmez, yalnızca en sonuncusu yapılır. */
   async show() {
@@ -1552,7 +1202,7 @@ const mirror = {
   reveal() {
     $("mirror").hidden = false;
     $("pet").firstElementChild.hidden = true;
-    $("card").hidden = $("sticker").hidden = $("crazy").hidden = false;
+    $("card").hidden = $("sticker").hidden = false;
     const strip = $("strip-mirror"), pen = strip.getContext("2d");
     pen.imageSmoothingQuality = "high";
     pen.clearRect(0, 0, strip.width, strip.height);
@@ -1580,7 +1230,6 @@ const mirror = {
   },
 };
 $("pet").onclick = () => mirror.pet();
-$("crazy").onclick = openSongs;
 $("pool").onclick = () => ocean.poke();
 /** Sevilince çıkan kısa, yumuşak ses. */
 function chirp() {

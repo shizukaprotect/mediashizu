@@ -1,5 +1,10 @@
 # MediaShizu sürüm notları
 
+## 0.8.1
+
+- **Dans kaldırıldı:** fok dansları, dans videosu, şarkı seçme ve Shizu'nun ritmi artık yok. Müzik çalarken Shizu sakin sakin yüzer.
+- Daha önce yaptığın dans videoları listede kalır.
+
 ## 0.8.0
 
 - **Sade arayüz:** ana sayfada yalnızca indirme var. Shizu'nun kendi sekmesi oldu. Oynatıcının ve ayarların az kullanılan yerleri açılır bölümlere taşındı.

@@ -8,7 +8,7 @@ Please do not open a public issue. Use **Security > Report a vulnerability** on 
 ## Nasıl korunuyor?
 
 - Arayüz yalnızca bu cihazdan açılır. Her pencere tek kullanımlık bağlantıyla girer, sonrasını yalnızca o tarayıcıda duran bir çerez taşır.
-- Telefon bağlantısı isteğe bağlıdır: 8 haneli kod ister, 20 yanlış denemede ve 12 saat sonunda kapanır. Bağlı telefon ayarları değiştiremez, dosya silemez, ev ağındaki adresleri açtıramaz (yönlendirmeler dahil), dans için seçtiğin şarkıya erişemez.
+- Telefon bağlantısı isteğe bağlıdır: 8 haneli kod ister, 20 yanlış denemede ve 12 saat sonunda kapanır. Bağlı telefon ayarları değiştiremez, dosya silemez, ev ağındaki adresleri açtıramaz (yönlendirmeler dahil).
 - Başka sitelerden ve aynı bilgisayardaki başka sayfalardan gelen istekler reddedilir.
 - İnen dosyalar arayüzün adresinde sayfa olarak çalışmaz. Video diye gelen oynatma listeleri reddedilir, FFmpeg yalnızca gerçek medya dosyalarını açar.
 - Geçmiş, çerezler ve anahtar yalnızca sahibinin okuyabileceği dosyalarda durur.

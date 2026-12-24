@@ -30,7 +30,7 @@ ilerlemenle birlikte denizde yüzer, hepsi bitince suya dalar.
   <tr>
     <td align="center" width="33%"><img src="docs/assets/readme/app-home.png" alt="İndir ekranı, Shizu gün batımında yüzde 54 ilerlemede yüzüyor"><br><b>İndir</b><br><sub>Yapıştır, tek dokunuş</sub></td>
     <td align="center" width="33%"><img src="docs/assets/readme/app-shizu.png" alt="Gardıropla birlikte Shizu sekmesi"><br><b>Shizu</b><br><sub>Seviye ve gardırop</sub></td>
-    <td align="center" width="33%"><img src="docs/assets/readme/app-dance.png" alt="Oynatıcı, Shizu buz parçasında dans ediyor"><br><b>Dans</b><br><sub>Sendeki her şarkıyla</sub></td>
+    <td align="center" width="33%"><img src="docs/assets/readme/app-player.png" alt="Oynatıcı, ses efektleri açık, Shizu gün batımında yüzüyor"><br><b>Dinle</b><br><sub>Efektler ve uyku zamanlayıcısı</sub></td>
   </tr>
   <tr>
     <td align="center" width="33%"><img src="docs/assets/readme/app-list.png" alt="Biten indirmeler listesi"><br><b>Liste</b><br><sub>Oynat, paylaş, dönüştür</sub></td>
@@ -47,7 +47,7 @@ ilerlemenle birlikte denizde yüzer, hepsi bitince suya dalar.
 
 <img src="docs/assets/readme/h-02-tr.png" width="100%" alt="02 Öne çıkanlar">
 
-<img src="docs/assets/readme/highlights-tr.jpg" width="100%" alt="Tek dokunuş: yapıştır, insin. Dans: istediğin şarkı. Atölye: dönüştür. Gardırop: Shizu büyür.">
+<img src="docs/assets/readme/highlights-tr.jpg" width="100%" alt="Tek dokunuş: yapıştır, insin. Dinleme: havasını değiştir. Atölye: dönüştür. Gardırop: Shizu büyür.">
 
 **İndirme**
 
@@ -65,14 +65,10 @@ ilerlemenle birlikte denizde yüzer, hepsi bitince suya dalar.
 
 **Shizu**
 
-- **İstediğin şarkıyla dans eder.** İndirdiğin bir şarkıyı, cihazındaki bir dosyayı veya hazır ritmi seç. Shizu tempoya uyar.
-- **Dans videosu.** Cihazında hazırlanan 15 saniyelik dikey MP4, 720p'den 4K'ya kadar. Kalite arttıkça daha uzun sürer, seçtiğin boyut cihaza büyük gelirse bir küçüğü kullanılır.
 - **Gardırop.** İndirdikçe 5 kulaklık rengi ve 7 aksesuar açılır: bereden sırtındaki penguene kadar.
 - **Canlı deniz.** Gün doğumu, gün batımı, kışın kar ve yılbaşında havai fişek saatine uyar.
 - **Yıl özeti, Shizu kartı ve sticker.** Kartta yalnızca sayılar yazar, içerik adı yazmaz.
 - **Android widget'ı** indirme ilerlemesini ana ekranında gösterir.
-
-<img src="docs/assets/readme/dance.gif" width="100%" alt="Shizu buz parçasında bağırıyor, kuyruğunu savuruyor ve dönüyor">
 
 <details>
 <summary><b>Dahası, Ayarlar altında</b></summary>
@@ -181,7 +177,7 @@ Betik, biri eksikse Python, FFmpeg ve Node.js'i kurar ve MediaShizu'yu tarayıc�
 - **Her sitenin koşullarına** ve yaşadığın yerin yasalarına uy. Teknik olarak mümkün olması izin demek değildir.
 - **DRM aşılmaz.** MediaShizu kopya korumasını kaldırmaz, korumalı içerik indirilmez.
 - **Özel ve giriş isteyen içerik yalnızca kendi hesabınla,** o hesabın görebildiği kadarıyla.
-- **Paylaşmak ayrı bir haktır.** Dans videosu, zil sesi ve kesitlerdeki şarkılar için de geçerlidir.
+- **Paylaşmak ayrı bir haktır.** Zil sesi, GIF ve kesitlerdeki şarkılar için de geçerlidir.
 
 MediaShizu hiçbir siteyle bağlantılı değildir. İndirdiğinden ve paylaştığından sen sorumlusun.
 
@@ -191,7 +187,7 @@ MediaShizu hiçbir siteyle bağlantılı değildir. İndirdiğinden ve paylaşt�
 
 - **Ara sunucu yok.** Bağlantılar cihazından doğrudan siteye gider. Uygulamada hesap ve izleme yok.
 - **Diğer bağlantı güncelleme denetimidir.** Android'de uygulama açıldığında, yaklaşık günde bir kez GitHub'da yeni yt-dlp arar. Bilgisayarda ve Termux'ta başlatma betiği her açılışta Python paketlerini `pip` ile denetler (varsayılan olarak PyPI). Her bağlantıda olduğu gibi bu hizmetler IP adresini görür, indirdiğin bağlantılar gönderilmez.
-- **Dönüştürmeler, dans videoları ve yıl özeti cihazında kalır.**
+- **Dönüştürmeler ve yıl özeti cihazında kalır.**
 - **Yalnızca bu cihaz yönetir.** Uygulama `127.0.0.1` adresini dinler. Telefon bağlantısı sen açana kadar kapalıdır, 8 haneli kod ister ve 12 saat sonra kapanır.
 - **Telefon bağlantısı şifrelenmez.** Yalnızca güvendiğin ev ağında kullan.
 - **Çerezler yalnızca ait oldukları site için kullanılır.** Hesabının olduğu bir site için `cookies.txt` ekleyebilirsin. Dosya bu cihazda saklanır. Arayüz yalnızca site adlarını gösterir, rapor yalnızca dosyanın var olup olmadığını yazar. O dosyayı kimseyle paylaşma.
@@ -210,7 +206,7 @@ python -m unittest discover -s tests      # testler, internet gerekmez
 |---|---|
 | `engine.py` | Bağlantı çözümleme, kuyruk, geçmiş |
 | `parts.py` | Çok bağlantılı indirici |
-| `studio.py` | Dönüştürmeler ve dans videosu |
+| `studio.py` | Dönüştürmeler |
 | `mediashizu.py` | Yerel web sunucusu ve telefon bağlantısı |
 | `web/` | Arayüz; `shizu3d.js` Shizu'yu kütüphanesiz WebGL ile çizer |
 | `android/` | Android uygulaması ve widget |

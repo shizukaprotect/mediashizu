@@ -435,51 +435,22 @@ class EngineTest(unittest.TestCase):
                 self.engine._note(seconds=number + 1, job=dict(job, url=f"http://a/{number}"))
         self.assertEqual(len(next(iter(self.engine.diary.values()))["songs"]), 2)
 
-    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg yok")
-    def test_dance_video(self):
-        self.add()
-        job = self.wait("done")
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=d=40", job["path"]], check=True)
-        frames = ROOT / "kare.mjpeg"
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=540x960:r=30:d=15", "-c:v", "mjpeg", "-q:v", "4", str(frames)], check=True)
-        data, half = frames.read_bytes(), frames.stat().st_size // 2
-
-        def send(job_id, film, **extra):
-            self.engine.dance(job_id, io.BytesIO(data[:half]), half, film, 0, False)
-            self.engine.dance(job_id, io.BytesIO(data[half:]), len(data) - half, film, 1, True, **extra)
-
-        for number, (job_id, extra) in enumerate(((job["id"], {"start": 12.5}), (job["id"], {"effect": 1}), ("ritim", {"start": 40}))):
-            send(job_id, f"{number:032x}", **extra)
-            made = self.wait("done", timeout=120)
-            self.assertEqual((made["tool"], Path(made["path"]).suffix), ("dance", ".mp4"))
-            info = engine.studio.probe("ffmpeg", Path(made["path"]))
-            self.assertAlmostEqual(info["duration"], 15, delta=.1)
-            self.assertTrue(info["audio"])
-        self.assertTrue(Path(made["path"]).name.startswith("Shizu"))
-        self.assertEqual(list((ROOT / "data" / "dans").iterdir()), [])
-        for bad in (("../x", 0), ("f" * 32, 1), ("f" * 32, -1)):
-            with self.assertRaises(engine.UserError):
-                self.engine.dance(job["id"], io.BytesIO(b"x"), 1, *bad, False)
-        with self.assertRaises(engine.UserError):
-            self.engine.dance(job["id"], io.BytesIO(data[:100]), 200, "e" * 32, 0, False)  # yarım gelen parça
-        with self.assertRaises(engine.UserError):
-            self.engine.dance(job["id"], io.BytesIO(b"#EXTM3U"), 7, "e" * 32, 0, True)
-        self.assertEqual(list((ROOT / "data" / "dans").iterdir()), [])
-
-    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg yok")
-    def test_song_from_device(self):
-        song = ROOT / "benim.mp3"
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=d=3", str(song)], check=True)
-        data = song.read_bytes()
-        self.assertEqual(self.engine.pick_song("../../Benim Şarkım.mp3", io.BytesIO(data), len(data)), {"title": "Benim Şarkım", "size": len(data)})
-        first = self.engine.file_path("secilen")
-        self.assertEqual((first.parent, first.read_bytes()), (ROOT / "data" / "sarki", data))
-        self.engine.pick_song("b.mp3", io.BytesIO(data), len(data))
-        self.assertFalse(first.exists())  # eskisi birikmez
-        for name, body, length in (("a.html", data, len(data)), ("a.mp3", b"<html>", 6), ("a.mp3", data, len(data) + 9)):
-            with self.assertRaises(engine.UserError):
-                self.engine.pick_song(name, io.BytesIO(body), length)
-        self.assertEqual(len(list((ROOT / "data" / "sarki").iterdir())), 1)
+    def test_old_dance_videos_survive_update(self):
+        self.asleep()
+        self.add("1.mp4")
+        self.add("2.mp4")
+        made, waiting = self.engine.jobs.values()
+        video = ROOT / "indirilen" / "Shizu dansı.mp4"
+        video.parent.mkdir(parents=True, exist_ok=True)
+        video.write_bytes(b"x")
+        made.update(status="done", tool="dance", label="Dans videosu", path=str(video), sound="x")
+        waiting.update(status="queued", tool="dance", source=str(video), start=0, value=0, sound="x")
+        self.engine._save()
+        again = engine.Engine()
+        self.assertEqual(again.file_path(made["id"]), video)
+        with self.assertRaisesRegex(engine.UserError, "artık yok"):
+            again._run_tool(again.jobs[waiting["id"]], ROOT / "is")
+        self.assertTrue(video.exists())
 
     def test_looked_up_link_is_not_looked_up_again(self):
         real, asked = engine.yt_dlp.YoutubeDL.extract_info, []

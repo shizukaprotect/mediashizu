@@ -72,7 +72,7 @@ class ServerTest(unittest.TestCase):
     def test_key_is_required(self):
         for key in ("", "yanlis"):
             self.assertEqual(self.ask("/api/state", key=key)[0].status, 401)
-            for path in ("/api/settings", "/api/cookies", "/api/quit", "/api/window", "/api/dance?id=1", "/api/song?name=a.mp3"):
+            for path in ("/api/settings", "/api/cookies", "/api/quit", "/api/window"):
                 self.assertEqual(self.ask(path, {"text": "x"}, key=key)[0].status, 401, path)
         self.assertEqual(self.ask("/api/state")[0].status, 200)
 
@@ -119,7 +119,6 @@ class ServerTest(unittest.TestCase):
         for raw in (b"[]", b"{", b"[" * 100_000, b"\xff\xfe"):
             self.assertEqual(self.ask("/api/clear", {}, raw=raw)[0].status, 400)
         self.assertEqual(self.ask("/api/clear", {}, raw=b"", Content_Length="99999999")[0].status, 400)
-        self.assertEqual(self.ask("/api/dance?id=1", {}, raw=b"", Content_Length="999999999")[0].status, 413)
 
     def test_phone_limits(self):
         with mock.patch.object(mediashizu, "lan_address", return_value="127.0.0.1"):
@@ -135,7 +134,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.ask("/api/state", key=token)[0].status, 401)  # telefonun anahtarı da bilgisayarda
         state = json.loads(self.ask("/api/state", port=port, key=token)[1])
         self.assertEqual((state["settings"], "cookies" in state), ({}, False))
-        for path in ("/api/settings", "/api/cookies", "/api/delete-file", "/api/quit", "/api/reveal", "/api/share", "/api/diagnostics", "/api/follow", "/api/dance?id=1", "/api/song?name=a.mp3"):
+        for path in ("/api/settings", "/api/cookies", "/api/delete-file", "/api/quit", "/api/reveal", "/api/share", "/api/diagnostics", "/api/follow"):
             self.assertEqual(self.ask(path, {}, port=port, key=token)[0].status, 403, path)
         for url in ("http://127.0.0.1:1/", "http://192.168.1.1/reboot", "http://localhost/", "http://2130706433/", "http://127.1/", "http://[::1]/",
                     "http://[::ffff:10.0.0.1]/", "http://169.254.169.254/latest", "http://router.lan/"):
@@ -153,9 +152,7 @@ class ServerTest(unittest.TestCase):
             time.sleep(.1)
         self.assertIsNone(self.share.info())  # çok yanlış kodda kapanır
 
-    def test_phone_sees_no_paths_or_picked_song(self):
-        song = ROOT / "ozel.mp4"
-        song.write_bytes(b"x" * 50)
+    def test_phone_sees_no_paths(self):
         job = self.finished("b.mp4")
         job.update(_part=str(ROOT / "x"), placing=str(ROOT), source=str(ROOT), error=f"[Errno 36] uzun: '{engine.DATA_DIR}/temp/Ad'")
         handler = mediashizu.RemoteHandler
@@ -170,10 +167,6 @@ class ServerTest(unittest.TestCase):
         text = self.ask("/api/state", port=port, key=token)[1].decode()
         self.assertNotIn(str(ROOT), text)
         self.assertNotIn(str(engine.DATA_DIR), text)
-        with mock.patch.object(self.engine, "song", {"id": "secilen", "path": str(song)}):
-            self.assertEqual(self.ask("/api/media?id=secilen")[0].status, 200)
-            for kind in ("media", "file"):
-                self.assertEqual(self.ask(f"/api/{kind}?id=secilen", port=port, key=token)[0].status, 404)
         self.assertEqual(self.ask("/api/file?id=" + job["id"], port=port, key=token)[0].status, 200)
 
     def test_broken_title_does_not_stop_anything(self):

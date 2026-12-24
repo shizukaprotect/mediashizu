@@ -91,8 +91,7 @@
           <progress id="xp" max="1" value="0" aria-label="Sonraki hediyeye ilerleme"></progress>
           <p class="note" id="next-gift"></p>
         </div>
-        <button type="button" class="primary" id="crazy" hidden>Çılgın fok dansı</button>
-        <p class="note" id="flat-note" hidden>Dans ve aksesuarlar için 3B görünüm gerekir.</p>
+        <p class="note" id="flat-note" hidden>Aksesuarlar için 3B görünüm gerekir.</p>
       </div>
       <div class="panel wardrobe">
         <h2 class="tag">Gardırop</h2>
@@ -255,11 +254,6 @@
     <button class="outline" id="previous">Önceki</button>
     <button class="outline" id="next">Sonraki</button>
   </div>
-  <div id="dance-row" hidden>
-    <button class="primary" id="dance">Dans videosu yap</button>
-    <label id="film-label"><span class="sr">Video kalitesi</span><select id="film-size"><option value="720">720p, en hızlı</option><option value="1080" selected>1080p, önerilen</option><option value="1440">1440p, çok net</option><option value="2160">4K, en yavaş</option></select></label>
-    <span class="note" id="dance-note" role="status">15 saniyelik video, bulunduğun yerden başlar.</span>
-  </div>
   <details class="extras" id="player-options">
     <summary>Seçenekler<span id="options-hint"></span></summary>
     <div class="rows">
@@ -273,10 +267,6 @@
         </div>
         <div class="save-row" id="effect-row" hidden><button class="outline" id="save-effect">Bu efektle MP3 yap</button><span class="note" id="effect-note" role="status"></span></div>
       </div>
-      <div class="row wide" id="song-row" hidden><span>Dans müziği</span>
-        <div class="pair"><button class="outline" id="song-change">Şarkıyı değiştir</button><button class="outline" id="best-part">En coşkulu yere git</button></div>
-      </div>
-      <label class="row" id="moves-label" hidden><span>Shizu'nun dansı</span><select id="moves"><option value="crazy">Çılgın fok</option><option value="seal">Fok zıplaması</option><option value="calm">Sakin</option></select></label>
       <label class="row"><span>Hız</span><select id="rate"><option value="0.75">0,75x</option><option value="1" selected>1x</option><option value="1.25">1,25x</option><option value="1.5">1,5x</option><option value="2">2x</option></select></label>
       <label class="row"><span>Çalma sırası</span><select id="order"><option value="">Sırayla</option><option value="mix">Karışık</option><option value="one">Bunu tekrarla</option></select></label>
       <label class="row"><span>Uyku zamanlayıcısı</span><select id="sleep"><option value="0">Kapalı</option><option value="15">15 dk sonra</option><option value="30">30 dk sonra</option><option value="45">45 dk sonra</option><option value="60">60 dk sonra</option><option value="end">Bu bitince</option></select></label>
@@ -290,18 +280,6 @@
   <div id="studio-options"></div>
   <p id="studio-error" role="alert" hidden></p>
   <button class="primary" id="studio-go"></button>
-</dialog>
-<dialog id="songs" aria-labelledby="songs-title">
-  <div class="player-head"><h2 id="songs-title">Şarkı seç</h2><button class="ghost" id="songs-close">Kapat</button></div>
-  <div class="song-top">
-    <button type="button" class="outline" id="song-own">Shizu'nun ritmi</button>
-    <button type="button" class="outline" id="song-file">Cihazdan seç</button>
-    <input id="song-input" type="file" accept="audio/*,video/*" hidden>
-  </div>
-  <p id="song-error" role="alert" hidden></p>
-  <label class="search" id="song-search"><svg><use href="#i-search"/></svg><span class="sr">Şarkı ara</span><input id="song-words" type="search" placeholder="İndirdiklerinde ara"></label>
-  <ul id="song-list"></ul>
-  <p class="note" id="song-empty" hidden></p>
 </dialog>
 <dialog id="year" aria-labelledby="year-title">
   <div class="player-head"><h2 id="year-title"></h2><select id="year-pick" aria-label="Yıl" hidden></select><button class="ghost" id="year-close">Kapat</button></div>

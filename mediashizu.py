@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
-from engine import DATA_DIR, IS_ANDROID, IS_TERMUX, MAX_SONG, Engine, UserError, adopt_old_data, write_private
+from engine import DATA_DIR, IS_ANDROID, IS_TERMUX, Engine, UserError, adopt_old_data, write_private
 
 WEB = Path(__file__).resolve().parent / "web"
 PAGES = {
@@ -34,7 +34,6 @@ PAGES = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/shizu3d.js": ("shizu3d.js", "text/javascript; charset=utf-8"),
     "/shizu-worker.js": ("shizu-worker.js", "text/javascript; charset=utf-8"),
-    "/shizu-ritmi.mp3": ("shizu-ritmi.mp3", "audio/mpeg"),
     "/icon.png": ("icon.png", "image/png"),
     "/shizu-uyuyor.png": ("shizu-uyuyor.png", "image/png"),
     "/shizu-merakli.png": ("shizu-merakli.png", "image/png"),
@@ -60,7 +59,6 @@ MEDIA_TYPES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", 
 SHARE_HOURS = 12
 MAX_BODY = 1_000_000
 REQUEST_SECONDS = 75  # boşta bekleme dahil, bir isteğin tamamının gelmesi için
-MAX_DANCE = 40_000_000  # tek seferde gönderilen kareler
 MAX_WRONG_CODES = 20
 # Android'de aynı telefondaki başka uygulamalar da bu porta erişebilir; anahtar yalnızca bizim pencerede vardır.
 LOCAL_KEY = os.environ.get("MEDIASHIZU_KEY", "")
@@ -446,8 +444,6 @@ class Handler(BaseHTTPRequestHandler):
             self._send(303, b"", "text/plain", LOCAL_KEY if self.tickets.use(ticket) else "", "/")
         elif path in PAGES:
             name, kind = PAGES[path]
-            if kind.startswith("audio/"):
-                return self._send_file(WEB / name, download=False)
             self._send(200, (WEB / name).read_bytes(), kind)
         elif path in LICENCES:
             self._send(200, (WEB.parent / LICENCES[path]).read_bytes(), "text/plain; charset=utf-8")
@@ -458,8 +454,6 @@ class Handler(BaseHTTPRequestHandler):
         elif path in ("/api/file", "/api/media"):
             try:
                 query = parse_qs(urlsplit(self.path).query)
-                if self.remote and query.get("id", [""])[0] not in self.engine.jobs:
-                    raise UserError("Bu indirme artık listede yok.")  # dans için seçilen şarkı paylaşılmaz
                 number = query.get("n", ["0"])[0]
                 path_on_disk = self.engine.file_path(query.get("id", [""])[0], int(number) if number.isdecimal() else 0)
                 self._send_file(path_on_disk, download=path == "/api/file")
@@ -468,40 +462,10 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._json({"error": "Bulunamadı."}, 404)
 
-    def _upload(self, most: int, take) -> None:
-        """JSON olmayan, büyük gövdeli istekler: dans kareleri ve seçilen şarkı."""
-        if not self._signed_in():
-            return self._refuse()
-        length = self.headers.get("Content-Length") or ""
-        if not length.isdecimal() or not 0 < int(length) <= most:
-            return self._json({"error": "Dosya çok büyük veya boş."}, 413)
-        self.server.expect(self.connection, 3600)
-        try:
-            query = {name: values[0] for name, values in parse_qs(urlsplit(self.path).query).items()}
-            self._json(take(query, int(length)) or {"ok": True})
-        except UserError as error:
-            self._json({"error": str(error)}, 422)
-        except OSError:
-            self.close_connection = True
-
-    def _take_frames(self, query: dict, length: int) -> None:
-        try:
-            numbers = int(query.get("part", "-1")), query.get("end") == "1", float(query.get("start", "0")), int(query.get("effect", "0"))
-        except ValueError:
-            raise UserError("Geçersiz istek.") from None
-        self.engine.dance(query.get("id", ""), self.rfile, length, query.get("film", ""), *numbers)
-
-    def _take_song(self, query: dict, length: int) -> dict:
-        return self.engine.pick_song(query.get("name", ""), self.rfile, length)
-
     def do_POST(self) -> None:
         # Özel başlık, başka sitelerin tarayıcı üzerinden komut göndermesini önler.
         if not self._is_local() or self.headers.get("X-MediaShizu") != "1" or self._foreign():
             return self._json({"error": "Erişim reddedildi."}, 403)
-        if self.path.startswith("/api/dance?") and not self.remote:
-            return self._upload(MAX_DANCE, self._take_frames)
-        if self.path.startswith("/api/song?") and not self.remote:
-            return self._upload(MAX_SONG, self._take_song)
         try:
             length = int(self.headers.get("Content-Length") or 0)
             if not 0 <= length <= MAX_BODY:

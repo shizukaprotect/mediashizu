@@ -30,7 +30,7 @@ another Android app, and the file goes straight from the site to your device. Wh
   <tr>
     <td align="center" width="33%"><img src="docs/assets/readme/app-home.png" alt="Download screen, Shizu swims at 54 percent under a sunset"><br><b>Download</b><br><sub>Paste, one tap</sub></td>
     <td align="center" width="33%"><img src="docs/assets/readme/app-shizu.png" alt="Shizu tab with the wardrobe"><br><b>Shizu</b><br><sub>Level and wardrobe</sub></td>
-    <td align="center" width="33%"><img src="docs/assets/readme/app-dance.png" alt="Player, Shizu dances on an ice floe"><br><b>Dance</b><br><sub>To any song you have</sub></td>
+    <td align="center" width="33%"><img src="docs/assets/readme/app-player.png" alt="Player with sound effects open, Shizu swims at sunset"><br><b>Listen</b><br><sub>Effects and a sleep timer</sub></td>
   </tr>
   <tr>
     <td align="center" width="33%"><img src="docs/assets/readme/app-list.png" alt="List of finished downloads"><br><b>List</b><br><sub>Play, share, convert</sub></td>
@@ -47,7 +47,7 @@ another Android app, and the file goes straight from the site to your device. Wh
 
 <img src="docs/assets/readme/h-02.png" width="100%" alt="02 Highlights">
 
-<img src="docs/assets/readme/highlights.jpg" width="100%" alt="One tap: paste and go. Dance: any song. Studio: convert. Wardrobe: Shizu grows.">
+<img src="docs/assets/readme/highlights.jpg" width="100%" alt="One tap: paste and go. Listening: set the mood. Studio: convert. Wardrobe: Shizu grows.">
 
 **Downloading**
 
@@ -65,14 +65,10 @@ another Android app, and the file goes straight from the site to your device. Wh
 
 **Shizu**
 
-- **Dances to any song.** Pick a download, a file on your device or the built-in rhythm. Shizu follows the tempo.
-- **Dance video.** A 15 second vertical MP4 made on your device, from 720p to 4K. Higher quality takes longer, and if a size is too much for the device a smaller one is used.
 - **Wardrobe.** Downloads unlock 5 headphone colours and 7 accessories, from a beanie to a penguin on Shizu's back.
 - **A living sea.** Sunrise, sunset, winter snow and New Year fireworks follow your clock.
 - **Year recap, Shizu card and sticker.** The card shows only numbers, never titles.
 - **Android widget** with the download progress on your home screen.
-
-<img src="docs/assets/readme/dance.gif" width="100%" alt="Shizu shouts, swings its tail and spins on an ice floe">
 
 <details>
 <summary><b>More, under Ayarlar (Settings)</b></summary>
@@ -181,7 +177,7 @@ Files go to `Downloads/MediaShizu`. To start it again: `cd mediashizu && sh term
 - **Respect each site's terms** and the law where you live. That something is technically possible does not make it allowed.
 - **No DRM circumvention.** MediaShizu does not remove copy protection, and protected content is not downloaded.
 - **Private and login content only with your own account,** and only what that account may see.
-- **Sharing is a separate right.** This also applies to songs in dance videos, ringtones and clips.
+- **Sharing is a separate right.** This also applies to songs in ringtones, GIFs and clips.
 
 MediaShizu is not affiliated with any site. You are responsible for what you download and share.
 
@@ -191,7 +187,7 @@ MediaShizu is not affiliated with any site. You are responsible for what you dow
 
 - **No middle server.** Links go from your device to the site. The app has no account and no analytics.
 - **Update checks are the other connection.** On Android the app looks for a new yt-dlp on GitHub about once a day when you open it. On a computer and in Termux the start script checks Python packages with `pip` (PyPI by default) at every start. Like any connection, these show your IP address to those services; your links are not sent.
-- **Conversions, dance videos and the year recap stay on your device.**
+- **Conversions and the year recap stay on your device.**
 - **Only this device can control it.** The app listens on `127.0.0.1`. Phone access is off until you open it, needs an 8-character code and closes after 12 hours.
 - **Phone access is not encrypted.** Use it only on a home network you trust.
 - **Cookies are used only for the site they belong to.** You can add a `cookies.txt` for a site where you have an account. The file is stored on this device. The interface shows only the site names, and the report says only whether the file exists. Never share that file.
@@ -210,7 +206,7 @@ python -m unittest discover -s tests      # tests, no internet needed
 |---|---|
 | `engine.py` | Link analysis, queue, history |
 | `parts.py` | Multi-connection downloader |
-| `studio.py` | Conversions and dance video |
+| `studio.py` | Conversions |
 | `mediashizu.py` | Local web server and phone access |
 | `web/` | Interface; `shizu3d.js` draws Shizu in WebGL without libraries |
 | `android/` | Android app and widget |
