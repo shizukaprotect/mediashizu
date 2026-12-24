@@ -63,7 +63,7 @@ MAX_WRONG_CODES = 20
 # Android'de aynı telefondaki başka uygulamalar da bu porta erişebilir; anahtar yalnızca bizim pencerede vardır.
 LOCAL_KEY = os.environ.get("MEDIASHIZU_KEY", "")
 KEY_FILE = DATA_DIR / "anahtar"
-REMOTE_ACTIONS = ("/api/analyze", "/api/add", "/api/pause", "/api/retry", "/api/remove", "/api/clear", "/api/pause-all", "/api/resume-all", "/api/first", "/api/make", "/api/favorite", "/api/listened", "/api/year")
+REMOTE_ACTIONS = ("/api/analyze", "/api/add", "/api/pause", "/api/retry", "/api/remove", "/api/clear", "/api/pause-all", "/api/resume-all", "/api/first", "/api/make", "/api/favorite")
 
 
 def reveal(path: Path) -> None:
@@ -496,8 +496,6 @@ class Handler(BaseHTTPRequestHandler):
                 data.get("items"), data.get("choice"), data.get("start"), data.get("end"), data.get("subtitle"),
                 data.get("group"), data.get("force") is True, self.remote),
             "/api/favorite": lambda: engine.favorite(data.get("id"), data.get("on")),
-            "/api/listened": lambda: engine.listened(data.get("id"), data.get("seconds")),
-            "/api/year": lambda: engine.year(data.get("year")),
             "/api/pause-all": engine.pause_all,
             "/api/resume-all": engine.resume_all,
             "/api/delete-file": lambda: engine.delete_file(data.get("id")),
@@ -555,7 +553,7 @@ class RemoteHandler(Handler):
             if job.get("error"):  # hata yazısında dosya yolu olabilir
                 shown["error"] = self.engine.without_paths(job["error"])
             jobs.append(shown)
-        return {"jobs": jobs, "settings": {}, "remote": True, "waiting": state["waiting"], "stats": state["stats"]}
+        return {"jobs": jobs, "settings": {}, "remote": True, "waiting": state["waiting"]}
 
 
 def show_running(address: str) -> bool:

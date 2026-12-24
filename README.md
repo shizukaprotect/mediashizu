@@ -28,14 +28,14 @@ another Android app, and the file goes straight from the site to your device. Wh
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src="docs/assets/readme/app-home.png" alt="Download screen, Shizu swims at 54 percent under a sunset"><br><b>Download</b><br><sub>Paste, one tap</sub></td>
-    <td align="center" width="33%"><img src="docs/assets/readme/app-shizu.png" alt="Shizu tab with the wardrobe"><br><b>Shizu</b><br><sub>Level and wardrobe</sub></td>
-    <td align="center" width="33%"><img src="docs/assets/readme/app-player.png" alt="Player with sound effects open, Shizu swims at sunset"><br><b>Listen</b><br><sub>Effects and a sleep timer</sub></td>
+    <td align="center" width="33%"><img src="docs/assets/readme/app-home.png" alt="Download screen, Shizu swims at 54 percent"><br><b>Download</b><br><sub>Paste, one tap</sub></td>
+    <td align="center" width="33%"><img src="docs/assets/readme/app-list.png" alt="List of finished downloads"><br><b>List</b><br><sub>Play, share, convert</sub></td>
+    <td align="center" width="33%"><img src="docs/assets/readme/app-player.png" alt="Player, Shizu swims while music plays"><br><b>Listen</b><br><sub>Speed, order, favourites</sub></td>
   </tr>
   <tr>
-    <td align="center" width="33%"><img src="docs/assets/readme/app-list.png" alt="List of finished downloads"><br><b>List</b><br><sub>Play, share, convert</sub></td>
-    <td align="center" width="33%"><img src="docs/assets/readme/app-studio.png" alt="Studio with six conversions"><br><b>Studio</b><br><sub>Made on your device</sub></td>
-    <td align="center" width="33%"><img src="docs/assets/readme/app-year.png" alt="Year recap with a chart of months"><br><b>Your year</b><br><sub>Only on your device</sub></td>
+    <td align="center" width="33%"><img src="docs/assets/readme/app-studio.png" alt="Studio with three conversions"><br><b>Studio</b><br><sub>Made on your device</sub></td>
+    <td align="center" width="33%"><img src="docs/assets/readme/app-settings.png" alt="Settings screen"><br><b>Settings</b><br><sub>Grouped and plain</sub></td>
+    <td align="center" width="33%"><img src="docs/assets/readme/app-light.png" alt="Download screen in the light theme"><br><b>Light theme</b><br><sub>Dark, light or system</sub></td>
   </tr>
 </table>
 
@@ -47,7 +47,7 @@ another Android app, and the file goes straight from the site to your device. Wh
 
 <img src="docs/assets/readme/h-02.png" width="100%" alt="02 Highlights">
 
-<img src="docs/assets/readme/highlights.jpg" width="100%" alt="One tap: paste and go. Listening: set the mood. Studio: convert. Wardrobe: Shizu grows.">
+<img src="docs/assets/readme/highlights.jpg" width="100%" alt="Paste and go. 16 connections. Picks up again. Convert in the studio.">
 
 **Downloading**
 
@@ -60,14 +60,11 @@ another Android app, and the file goes straight from the site to your device. Wh
 
 **Listening**
 
-- **Sound effects.** Slowed with echo, sped up, 8D and bass. Listen in the player or save as MP3.
-- **Favourites, shuffle, repeat, speed** and a **sleep timer** that fades out gently.
+- **Favourites, shuffle, repeat and speed.** Long recordings open where you left off.
 
 **Shizu**
 
-- **Wardrobe.** Downloads unlock 5 headphone colours and 7 accessories, from a beanie to a penguin on Shizu's back.
-- **A living sea.** Sunrise, sunset, winter snow and New Year fireworks follow your clock.
-- **Year recap, Shizu card and sticker.** The card shows only numbers, never titles.
+- **Shows your progress.** Swims while a download runs and dives in when it is done. The sky follows your clock. You can turn off the 3D view and the sounds.
 - **Android widget** with the download progress on your home screen.
 
 <details>
@@ -105,11 +102,8 @@ Open the **⋯** menu of a finished download and choose **Dönüştür** (Conver
 | Tool | What you get |
 |---|---|
 | **Durum videosu** | A long video cut into 30, 60 or 90 second parts, up to 20 parts |
-| **Zil sesi** | A 15, 30 or 40 second ringtone from the moment you choose, with a soft start and end |
-| **GIF** | 3, 5 or 8 seconds as a moving picture |
 | **Küçült** | A video under 8, 16, 25 or 50 MB. Very long videos may not fit |
 | **MP3 yap** | Only the sound |
-| **Efektli ses** | An MP3 that is slowed, sped up, 8D or with more bass |
 
 <a id="install"></a>
 
@@ -177,7 +171,7 @@ Files go to `Downloads/MediaShizu`. To start it again: `cd mediashizu && sh term
 - **Respect each site's terms** and the law where you live. That something is technically possible does not make it allowed.
 - **No DRM circumvention.** MediaShizu does not remove copy protection, and protected content is not downloaded.
 - **Private and login content only with your own account,** and only what that account may see.
-- **Sharing is a separate right.** This also applies to songs in ringtones, GIFs and clips.
+- **Sharing is a separate right.** This also applies to songs in clips and status videos.
 
 MediaShizu is not affiliated with any site. You are responsible for what you download and share.
 
@@ -187,7 +181,7 @@ MediaShizu is not affiliated with any site. You are responsible for what you dow
 
 - **No middle server.** Links go from your device to the site. The app has no account and no analytics.
 - **Update checks are the other connection.** On Android the app looks for a new yt-dlp on GitHub about once a day when you open it. On a computer and in Termux the start script checks Python packages with `pip` (PyPI by default) at every start. Like any connection, these show your IP address to those services; your links are not sent.
-- **Conversions and the year recap stay on your device.**
+- **Conversions stay on your device.**
 - **Only this device can control it.** The app listens on `127.0.0.1`. Phone access is off until you open it, needs an 8-character code and closes after 12 hours.
 - **Phone access is not encrypted.** Use it only on a home network you trust.
 - **Cookies are used only for the site they belong to.** You can add a `cookies.txt` for a site where you have an account. The file is stored on this device. The interface shows only the site names, and the report says only whether the file exists. Never share that file.
@@ -235,8 +229,7 @@ share its source under the same licence.
 
 **Mascot and names.** The Shizu character, its artwork and the names "Shizu" and "MediaShizu" are © 2026
 shizukaprotect, all rights reserved. The code licence does not allow using them as the identity of another product:
-modified versions need their own name and mascot. You may pass on unmodified MediaShizu and share the cards
-and stickers it makes, see [`web/LISANS-maskot.txt`](web/LISANS-maskot.txt).
+modified versions need their own name and mascot. You may pass on unmodified MediaShizu, see [`web/LISANS-maskot.txt`](web/LISANS-maskot.txt).
 
 **Other parts.** DM Sans is under the **SIL Open Font License**. MediaShizu uses
 [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [FFmpeg](https://ffmpeg.org). The APK also contains the **GPL-3.0**

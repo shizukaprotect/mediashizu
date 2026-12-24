@@ -30,7 +30,7 @@ applyTheme();
 function showPage() {
   const local = ["takip", "telefon", "ayarlar"];
   let name = location.hash.slice(1);
-  if (!["indir", "liste", "shizu", ...local].includes(name) || (state.remote && local.includes(name))) name = "indir";
+  if (!["indir", "liste", ...local].includes(name) || (state.remote && local.includes(name))) name = "indir";
   document.querySelectorAll(".page").forEach((page) => { page.hidden = page.id !== name; });
   document.querySelectorAll(".bar nav a").forEach((link) => {
     if (link.hash === "#" + name) link.setAttribute("aria-current", "page");
@@ -54,8 +54,7 @@ function closeTop() {
   if (menuButton) { closeMenu(true); return true; }
   const top = [...document.querySelectorAll("dialog[open]:not(#login)")].sort((a, b) => (a.id === "ask") - (b.id === "ask")).pop();
   if (!top) return false;
-  if (top.id === "player") leavePlayer();
-  else top.close();
+  top.close();
   return true;
 }
 
@@ -513,23 +512,17 @@ async function share(job) {
 
 // ---------- atölye ----------
 const TOOLS = [
-  ["status", "Durum videosu", "Uzun videoyu parçalara böler", [30, 60, 90], (n) => n + " sn", 60, "video"],
-  ["ringtone", "Zil sesi", "Sevdiğin yerden keser", [15, 30, 40], (n) => n + " sn", 30, "audio"],
-  ["gif", "GIF", "Hareketli resim yapar", [3, 5, 8], (n) => n + " sn", 5, "video"],
-  ["small", "Küçült", "Gönderilecek boyuta indirir", [8, 16, 25, 50], (n) => n + " MB", 16, "video"],
-  ["audio", "MP3 yap", "Yalnızca sesini alır", [0], () => "", 0, "video"],
-  ["effect", "Efektli ses", "Yavaş, hızlı, 8D veya baslı MP3", [1, 2, 3, 4], (n) => ["", "Yavaş", "Hızlı", "8D", "Bas"][n], 1, "audio"],
+  ["status", "Durum videosu", "Uzun videoyu parçalara böler", [30, 60, 90], (n) => n + " sn", 60],
+  ["small", "Küçült", "Gönderilecek boyuta indirir", [8, 16, 25, 50], (n) => n + " MB", 16],
+  ["audio", "MP3 yap", "Yalnızca sesini alır", [0], () => "", 0],
 ];
 let studioJob = null;
 function openStudio(job) {
   studioJob = job;
-  const sound = Boolean(AUDIO_NAMES[job.choice]);
-  const tools = TOOLS.filter((tool) => !sound || tool[6] === "audio");
   $("studio-title").textContent = job.title;
   $("studio-error").hidden = true;
-  $("studio-video").poster = sound && /^https:/.test(job.thumb) ? job.thumb : "";
   $("studio-video").src = "/api/media?id=" + job.id;
-  $("tiles").replaceChildren(...tools.map(([value, name, note], index) =>
+  $("tiles").replaceChildren(...TOOLS.map(([value, name, note], index) =>
     el("label", {}, el("input", { type: "radio", name: "tool", value, checked: !index }), name, el("small", { textContent: note }))));
   renderStudio();
   $("studio").showModal();
@@ -543,7 +536,6 @@ function renderStudio() {
   }
   if (tool === "status") options.push(el("p", { className: "note", textContent: "Her parça en çok bu kadar sürer." }));
   if (tool === "small") options.push(el("p", { className: "note", textContent: "Dosya en çok bu boyutta olur." }));
-  if (tool === "ringtone" || tool === "gif") options.push(el("p", { className: "note", textContent: "Kaydı istediğin yere getir, oradan başlar." }));
   $("studio-options").replaceChildren(...options);
   $("studio-go").textContent = tool === "small" ? "Küçült" : tool === "audio" ? "MP3 yap" : name + " yap";
 }
@@ -552,10 +544,9 @@ $("studio-close").onclick = () => $("studio").close();
 $("studio").addEventListener("close", () => { $("studio-video").removeAttribute("src"); $("studio-video").load(); });
 $("studio-go").onclick = async () => {
   const tool = document.querySelector("[name=tool]:checked").value;
-  const start = tool === "ringtone" || tool === "gif" ? $("studio-video").currentTime : 0;
   $("studio-error").hidden = true;
   try {
-    await api("make", { id: studioJob.id, tool, start, value: Number(document.querySelector("[name=tool-value]:checked")?.value || 0) });
+    await api("make", { id: studioJob.id, tool, start: 0, value: Number(document.querySelector("[name=tool-value]:checked")?.value || 0) });
     $("studio").close();
     location.hash = "liste";
     await refreshState();
@@ -566,7 +557,7 @@ $("studio-go").onclick = async () => {
 };
 
 // ---------- oynatıcı ----------
-const player = { job: null, effect: 0, part: 0, favorites: false, played: [], heard: 0, at: 0 };
+const player = { job: null, part: 0, favorites: false, played: [] };
 const playable = () => state.jobs.filter((job) => job.status === "done" && !job.missing && (!player.favorites || job.fav || job.id === player.job?.id));
 function places() {
   try { return JSON.parse(remember("places")) || {}; } catch { return {}; }
@@ -593,7 +584,6 @@ function neighbour(step) {
 function play(job, part = 0) {
   job = state.jobs.find((fresh) => fresh.id === job.id) || job; // satır eski kaydı tutuyor olabilir
   savePlace();
-  reportListening();
   if (!$("player").open) {
     player.favorites = Boolean(job.fav) && document.querySelector("[name=filter]:checked").value === "fav" && location.hash === "#liste";
     player.played = [];
@@ -618,20 +608,15 @@ function play(job, part = 0) {
   if (!music) $("stage").hidden = true;
   $("player").classList.toggle("music", music);
   $("player").classList.toggle("sound", !music && Boolean(AUDIO_NAMES[job.choice]) && !video.poster);
-  $("effect-row").hidden = !player.effect;
-  $("effect-note").textContent = "";
   showOptions();
-  if (player.effect) sound.wire();
   video.play().catch(() => { /* otomatik oynatma kapalı olabilir */ });
 }
 /** Kapalıyken de hangi seçeneklerin açık olduğu düğmede görünür. */
 function showOptions() {
   const chosen = (id) => $(id).selectedOptions[0].textContent;
   const active = [
-    player.effect ? document.querySelector("[name=effect]:checked").parentNode.textContent : "",
     $("rate").value === "1" ? "" : chosen("rate"),
     { mix: "Karışık", one: "Tekrar" }[$("order").value],
-    $("sleep").value === "0" ? "" : "Uyku",
   ].filter(Boolean);
   $("options-hint").textContent = active.length ? " · " + active.join(", ") : "";
 }
@@ -649,9 +634,7 @@ if ("mediaSession" in navigator) {
   navigator.mediaSession.setActionHandler("nexttrack", () => step(1));
 }
 function applyRate() {
-  const video = $("video"), pitch = { 1: .85, 2: 1.25 }[player.effect] || 1;
-  video.preservesPitch = video.webkitPreservesPitch = pitch === 1; // yavaş ve hızlı efektte ses tonu da değişir
-  video.playbackRate = video.defaultPlaybackRate = Number($("rate").value) * pitch;
+  $("video").playbackRate = $("video").defaultPlaybackRate = Number($("rate").value);
 }
 $("rate").onchange = applyRate;
 $("order").onchange = () => {
@@ -659,18 +642,6 @@ $("order").onchange = () => {
   $("previous").disabled = !neighbour(-1);
   $("next").disabled = !neighbour(1);
 };
-/** Dinlenen süreyi yıl özeti için bu cihazdaki motora bildirir. */
-function reportListening() {
-  const seconds = Math.min(60, player.heard);
-  if (player.job && seconds >= 3) api("listened", { id: player.job.id, seconds }).catch(() => { /* kayıt listeden silinmiş olabilir */ });
-  player.heard = 0;
-}
-$("video").addEventListener("timeupdate", () => {
-  const now = performance.now(), gap = (now - player.at) / 1000;
-  player.at = now;
-  if (!$("video").paused && gap < 5) player.heard += gap;
-  if (player.heard > 30) reportListening();
-});
 $("video").onloadedmetadata = () => {
   applyRate();
   const place = player.part ? 0 : places()[player.job?.id];
@@ -678,7 +649,6 @@ $("video").onloadedmetadata = () => {
 };
 $("video").onpause = savePlace;
 $("video").onended = () => {
-  if ($("sleep").value === "end") return goodNight();
   if ($("order").value === "one") { $("video").currentTime = 0; return $("video").play(); }
   step(1);
 };
@@ -688,106 +658,9 @@ $("video").onerror = () => {
   $("player-error").hidden = false;
 };
 
-/** Oynatıcı sesini efektlerden geçirir. */
-const sound = {
-  nodes: null,
-  async wire() {
-    audio ||= new AudioContext();
-    if (audio.state !== "running") await audio.resume();
-    if (this.nodes) return this.apply();
-    // Ses motoru çalışmıyorken bağlanırsa kayıt sessiz kalır.
-    if (audio.state !== "running") return;
-    const make = (kind, values = {}) => {
-      const node = audio["create" + kind]();
-      for (const [name, value] of Object.entries(values)) node[name].value = value;
-      return node;
-    };
-    const source = audio.createMediaElementSource($("video"));
-    const bass = make("BiquadFilter", { frequency: 95, gain: 0 }), pan = make("StereoPanner"), wet = make("Gain", { gain: 0 });
-    const turn = make("Oscillator", { frequency: .1 }), width = make("Gain", { gain: 0 }), out = make("Gain"), tap = make("Gain");
-    const limit = make("DynamicsCompressor", { threshold: -3, ratio: 12, knee: 3, attack: .003, release: .2 });
-    const room = audio.createConvolver(), echo = audio.createBuffer(2, audio.sampleRate * 2.2, audio.sampleRate);
-    for (const channel of [0, 1]) {
-      const data = echo.getChannelData(channel);
-      for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) ** 3.2;
-    }
-    room.buffer = echo;
-    bass.type = "lowshelf";
-    source.connect(bass).connect(pan).connect(out);
-    pan.connect(room).connect(wet).connect(out);
-    turn.connect(width).connect(pan.pan);
-    turn.start();
-    tap.connect(audio.destination);
-    out.connect(tap);
-    this.nodes = { bass, width, wet, out, tap, limit };
-    this.apply();
-  },
-  apply() {
-    if (!this.nodes) return;
-    const { bass, width, wet, out, tap, limit } = this.nodes, now = audio.currentTime, effect = player.effect;
-    bass.gain.setTargetAtTime(effect === 4 ? 9 : 0, now, .05);
-    width.gain.setTargetAtTime(effect === 3 ? .9 : 0, now, .05);
-    wet.gain.setTargetAtTime({ 1: .3, 3: .1 }[effect] || 0, now, .05);
-    out.gain.setTargetAtTime(effect ? .8 : 1, now, .05);
-    out.disconnect();
-    // Normal dinlemede sese dokunulmaz, sınırlayıcı yalnızca efektle devreye girer.
-    if (effect) out.connect(limit).connect(tap);
-    else out.connect(tap);
-  },
-};
-$("effects").onchange = async () => {
-  player.effect = Number(document.querySelector("[name=effect]:checked").value);
-  $("effect-row").hidden = !player.effect;
-  $("effect-note").textContent = "";
-  applyRate();
-  await sound.wire();
-};
-$("save-effect").onclick = async () => {
-  try {
-    await api("make", { id: player.job.id, tool: "effect", start: 0, value: player.effect });
-    $("effect-note").textContent = "Hazırlanıyor, listede görünecek.";
-    await refreshState();
-  } catch (error) {
-    $("effect-note").textContent = error.message;
-  }
-};
-
-/** Uyku zamanlayıcısı: süre dolmadan sesi yavaşça kısar, sonra durdurur. */
-const sleep = { until: 0 };
-function goodNight() {
-  sleep.until = 0;
-  $("sleep").value = "0";
-  showOptions();
-  stage.asleep = true;
-  $("video").pause();
-  $("video").volume = sleep.volume ?? $("video").volume;
-  sleep.volume = null;
-}
-function checkSleep() {
-  if (!sleep.until) return;
-  const left = sleep.until - Date.now();
-  if (left <= 0) return goodNight();
-  if (left < 20000) {
-    sleep.volume ??= $("video").volume;
-    $("video").volume = sleep.volume * left / 20000;
-  }
-}
-$("sleep").onchange = () => {
-  const minutes = Number($("sleep").value);
-  if (sleep.volume != null) $("video").volume = sleep.volume;
-  sleep.volume = null;
-  sleep.until = minutes > 0 ? Date.now() + minutes * 60000 : 0;
-};
-$("video").addEventListener("timeupdate", checkSleep); // arka planda da çalışır
-setInterval(checkSleep, 1000);
-$("video").onplay = () => {
-  stage.asleep = false;
-  if (sound.nodes && audio.state !== "running") audio.resume();
-};
-
 /** Müzik çalarken Shizu'nun yüzdüğü sahne. */
 const stage = {
-  frame: 0, last: 0, time: 0, failed: false, asleep: false, drawing: false,
+  frame: 0, last: 0, time: 0, failed: false, drawing: false,
   open() {
     const ready = !this.failed && painter.status !== "failed" && remember("three") !== "0";
     if (ready) painter.begin();
@@ -810,7 +683,7 @@ const stage = {
     if (!ocean.still.matches) this.time += Math.min(gap, 100) / 1000;
     if (this.drawing || !pace.free(now)) return;
     this.drawing = true;
-    const look = { ...world(), time: this.time, progress: .5, closed: +(this.asleep || this.time % 4.3 > 4.15) };
+    const look = { ...world(), time: this.time, progress: .5, closed: +(this.time % 4.3 > 4.15) };
     painter.paint($("stage"), ...pace.size($("stage")), look).then((drawn) => {
       this.drawing = false;
       if (drawn) pace.note(now, drawn.spent);
@@ -819,7 +692,7 @@ const stage = {
 };
 
 $("close-player").onclick = () => $("player").close();
-$("player").addEventListener("close", () => { savePlace(); reportListening(); $("player-options").open = false; player.job = null; stage.asleep = false; $("video").removeAttribute("src"); $("video").load(); });
+$("player").addEventListener("close", () => { savePlace(); $("player-options").open = false; player.job = null; $("video").removeAttribute("src"); $("video").load(); });
 
 async function removeDone(job) {
   const answer = await ask("Kaldır", job.title, [["remove", "Yalnızca listeden kaldır", "outline"], ...(state.remote ? [] : [["delete-file", "Dosyayı da kalıcı olarak sil", "outline danger"]])]);
@@ -865,7 +738,7 @@ function updateRow(row, job) {
   else if (job.missing) actions = [...(job.tool ? [] : [button("Yeniden indir", () => downloadAgain(job))]), action("Kaldır", "remove")];
   else if (job.status === "done") {
     actions = [state.remote ? saveLink(job) : canShare ? button("Paylaş", () => share(job)) : action("Göster", "reveal")];
-    if (!job.tool) actions.push(button("Dönüştür", () => openStudio(job)));
+    if (!job.tool && !AUDIO_NAMES[job.choice]) actions.push(button("Dönüştür", () => openStudio(job)));
     if (canShare && !state.remote && !window.MediaShizuApp) actions.push(action("Göster", "reveal"));
     actions.push(button("Kaldır", () => removeDone(job)));
     heart = button("", async () => {
@@ -1022,50 +895,20 @@ $("sound").onchange = async () => {
   splash(.05); // örnek çalar
 };
 
-/** Shizu'nun dünyası: saat, mevsim ve özel günler. */
+/** Shizu'nun gökyüzü: gün doğumu ve batımı saate ve mevsime göre değişir. */
 function world(moment = new Date()) {
   const month = moment.getMonth(), date = moment.getDate(), hour = moment.getHours() + moment.getMinutes() / 60;
-  if (remember("sky") === "theme") return { day: +(document.documentElement.dataset.theme === "light"), warm: 0, snow: 0, fire: 0 };
+  if (remember("sky") === "theme") return { day: +(document.documentElement.dataset.theme === "light"), warm: 0 };
   const summer = -Math.cos((month + date / 31 + .3) / 12 * 2 * Math.PI); // -1 kış ortası, 1 yaz ortası
   const rise = 6.9 - 1.3 * summer, set = 19.1 + 1.4 * summer;
   const ease = (from, to) => { const x = Math.min(1, Math.max(0, (hour - from) / (to - from))); return x * x * (3 - 2 * x); };
   const day = ease(rise - .7, rise + .7) * (1 - ease(set - .7, set + .7));
-  return {
-    day, warm: 4 * day * (1 - day), snow: +(month === 11 || month < 2),
-    fire: +((month === 11 && date === 31 && hour >= 18) || (month === 0 && date === 1 && (hour < 4 || hour >= 18))),
-  };
+  return { day, warm: 4 * day * (1 - day) };
 }
-const isLate = (hour = new Date().getHours()) => hour < 6 && remember("sky") !== "theme";
 $("three").checked = remember("three") !== "0";
 $("three").onchange = () => { remember("three", $("three").checked ? "1" : "0"); location.reload(); };
 $("sky").value = remember("sky") === "theme" ? "theme" : "real";
-$("sky").onchange = () => { remember("sky", $("sky").value); mirror.show(); };
-
-/** [gereken indirme, ad, düğme rengi, 3B renk] */
-const CUPS = [
-  [0, "Mor", "#8a7cff", [.36, .29, .9]], [5, "Turkuaz", "#2ec4b6", [.03, .55, .5]], [15, "Mercan", "#ff6b6b", [.95, .14, .13]],
-  [40, "Altın", "#f2b632", [.9, .5, .05]], [100, "Gece", "#3a4256", [.03, .035, .06]],
-];
-/** [gereken indirme, ad, takıldığı yer, 3B sahnedeki numarası] */
-const GEAR = [[0, "Bere", "hat", 1], [3, "Güneş gözlüğü", "glasses", 1], [10, "Atkı", "wear", 1], [15, "Lastik ördek", "rider", 1], [25, "Can simidi", "wear", 2], [40, "Penguen", "rider", 2], [60, "Taç", "hat", 2]];
-const PLACES = [["hat", "Başında"], ["glasses", "Gözünde"], ["wear", "Üstünde"], ["rider", "Sırtında"]];
-const GIFTS = [...CUPS.map(([need, name]) => [need, name.toLocaleLowerCase("tr") + " kulaklık"]), ...GEAR.map(([need, name]) => [need, name.toLocaleLowerCase("tr")])]
-  .sort((a, b) => a[0] - b[0]);
-let cup = 0;
-let outfit = {};
-function wearGear(index) {
-  const [, , place, number] = GEAR[index];
-  outfit[place] = outfit[place] === number ? 0 : number;
-  remember("outfit", JSON.stringify(outfit));
-  $("cups").dataset.key = "";
-  renderShizu();
-}
-function loadOutfit(count) {
-  let saved = {};
-  try { saved = JSON.parse(remember("outfit")) || {}; } catch { /* bozuk kayıt */ }
-  outfit = {};
-  for (const [need, , place, number] of GEAR) if (count >= need && saved[place] === number) outfit[place] = number;
-}
+$("sky").onchange = () => { remember("sky", $("sky").value); };
 
 /** 3B çizimleri arka plandaki iş parçacığına yaptırır; arayüz sonucu beklerken donmaz. */
 const painter = {
@@ -1097,7 +940,7 @@ const painter = {
       // Eski tarayıcı: çizim burada yapılır ama derleme yine beklenmeden sürer.
       this.scene = new ShizuScene(document.createElement("canvas"));
       this.scene.canvas.addEventListener("webglcontextlost", () => this.stop());
-      await this.scene.prepare(true);
+      await this.scene.prepare();
       return true;
     } catch (error) {
       this.reason = String(error);
@@ -1121,12 +964,10 @@ const painter = {
     this.jobs.clear();
     ocean.fail();
     stage.close();
-    mirror.fail();
   },
   /** Tuvale çizer; olmazsa null döner. */
   async paint(canvas, width, height, options, strips = 1) {
     if (!width || !height || !await this.begin() || this.status !== "ready") return null;
-    options = { cup: CUPS[cup][3], ...outfit, ...options };
     let result;
     if (this.worker) result = await this.send({ width, height, options, strips });
     else {
@@ -1172,65 +1013,8 @@ const pace = {
   },
 };
 
-/** Shizu sayfasındaki büyük Shizu; ana sayfadaki şerit aynı çizimin küçüğünü gösterir. */
-const mirror = {
-  petted: -1e9, playing: false, busy: false, again: false, key: "",
-  fail() {
-    $("mirror").hidden = true;
-    $("pet").firstElementChild.hidden = false;
-    $("strip-mirror").hidden = true;
-    $("strip-mirror").previousElementSibling.hidden = false;
-    $("flat-note").hidden = false;
-    $("gear").hidden = $("card").hidden = $("sticker").hidden = true; // 3B kapalıysa aksesuarlar görünmez
-  },
-  /** Son görünümü çizer. Çizim sürerken gelen istekler birikmez, yalnızca en sonuncusu yapılır. */
-  async show() {
-    if (this.playing) return;
-    if (this.busy) { this.again = true; return; }
-    this.busy = true;
-    do {
-      this.again = false;
-      const look = { still: true, closed: +(isLate() && performance.now() - this.petted > 20000) }; // geç saatte uyur
-      const key = JSON.stringify([look, cup, outfit]);
-      if (key === this.key) continue;
-      if (!await painter.paint($("mirror"), 750, 483, look, 14)) break;
-      this.key = key;
-      this.reveal();
-    } while (this.again);
-    this.busy = false;
-  },
-  reveal() {
-    $("mirror").hidden = false;
-    $("pet").firstElementChild.hidden = true;
-    $("card").hidden = $("sticker").hidden = false;
-    const strip = $("strip-mirror"), pen = strip.getContext("2d");
-    pen.imageSmoothingQuality = "high";
-    pen.clearRect(0, 0, strip.width, strip.height);
-    pen.drawImage($("mirror"), 0, 0, strip.width, strip.height);
-    strip.hidden = false;
-    strip.previousElementSibling.hidden = true;
-  },
-  async pet() {
-    if (painter.status !== "ready") return;
-    this.petted = performance.now();
-    chirp();
-    if (this.playing || this.busy) return;
-    this.playing = true;
-    for (let past = 0; past < 1.5; past = (performance.now() - this.petted) / 1000) {
-      const started = performance.now();
-      const drawn = await painter.paint($("mirror"), 240, 155, { still: true, closed: 1, smile: 1, beat: ocean.still.matches ? 0 : Math.abs(Math.sin(past * 7)) * Math.exp(-past * 1.8) });
-      if (!drawn) break;
-      await new Promise((done) => setTimeout(done, Math.max(8, started + Math.max(16, drawn.spent * 1.8) - performance.now())));
-    }
-    this.playing = false;
-    this.key = "";
-    this.show();
-    clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.show(), 21000);
-  },
-};
-$("pet").onclick = () => mirror.pet();
 $("pool").onclick = () => ocean.poke();
+setTimeout(() => painter.begin(), 300); // ilk indirmede beklenmesin
 /** Sevilince çıkan kısa, yumuşak ses. */
 function chirp() {
   if (!$("sound").checked || !audio || audio.state !== "running") return;
@@ -1246,171 +1030,6 @@ function chirp() {
   tone.start(at);
   tone.stop(at + .3);
 }
-/** Paylaşılabilir kare görsel: Shizu, seviyesi ve indirme sayısı. İndirilenlerin adı yazılmaz. */
-async function drawCard(title = $("level").textContent, lines = null) {
-  const canvas = document.createElement("canvas"), shot = document.createElement("canvas"), pen = canvas.getContext("2d");
-  canvas.width = canvas.height = 1080;
-  const sky = pen.createLinearGradient(0, 0, 0, 1080);
-  sky.addColorStop(0, "#1b1a3f");
-  sky.addColorStop(1, "#4a43b8");
-  pen.fillStyle = sky;
-  pen.fillRect(0, 0, 1080, 1080);
-  await painter.paint(shot, 1440, 930, { still: true, smile: 1 }, 40);
-  pen.drawImage(shot, 40, 90, 1000, 646);
-  const { count = 0, bytes: total = 0 } = state.stats || {};
-  const write = (text, y, size, weight, color) => {
-    pen.font = `${weight} ${size}px ${getComputedStyle(document.body).fontFamily}`;
-    pen.fillStyle = color;
-    pen.fillText(text, 540, y, 980);
-  };
-  pen.textAlign = "center";
-  write(title, 800, 78, 750, "#fff");
-  (lines || [count ? `${count.toLocaleString("tr")} indirme, ${bytes(total)}` : "Yolculuk yeni başlıyor"]).forEach((text, index) => write(text, 868 + index * 52, 42, 500, "#d9d6ff"));
-  write("MediaShizu", 1000, 36, 700, "#b9b3ff");
-  return canvas;
-}
-/** Yatayda ortalanmış Shizu, arka planı saydam; mesajlaşma uygulamalarında sticker yapılır. */
-async function drawSticker() {
-  const canvas = el("canvas", { width: 512, height: 512 }), shot = el("canvas");
-  await painter.paint(shot, 1080, 698, { still: true, smile: 1 }, 28);
-  canvas.getContext("2d").drawImage(shot, 0, 90, 512, 331);
-  return canvas;
-}
-async function shareImage(canvas, name) {
-  if (window.MediaShizuApp?.shareImage) return MediaShizuApp.shareImage(canvas.toDataURL("image/png").split(",")[1]);
-  const blob = await new Promise((done) => canvas.toBlob(done, "image/png"));
-  const file = new File([blob], name, { type: "image/png" });
-  try {
-    if (matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] })) return await navigator.share({ files: [file] });
-  } catch (error) {
-    if (error.name === "AbortError") return;
-  }
-  const link = el("a", { href: URL.createObjectURL(blob), download: name });
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-}
-/** Görsel hazırlanırken düğme bekler; ikinci dokunuş işi iki kez başlatmaz. */
-async function makeImage(button, draw, name) {
-  const text = button.textContent;
-  button.disabled = true;
-  button.textContent = "Hazırlanıyor…";
-  try {
-    await shareImage(await draw(), name);
-  } finally {
-    button.disabled = false;
-    button.textContent = text;
-  }
-}
-$("card").onclick = () => makeImage($("card"), () => drawCard(), "shizu-karti.png");
-$("sticker").onclick = () => makeImage($("sticker"), drawSticker, "shizu-sticker.png");
-
-// ---------- Shizu'nun Yılı ----------
-const yearView = { data: null, page: 0 };
-const MONTHS = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
-function duration(total) {
-  const minutes = Math.round(total / 60);
-  return minutes < 60 ? `${minutes} dakika` : `${Math.floor(minutes / 60).toLocaleString("tr")} saat` + (minutes % 60 ? ` ${minutes % 60} dakika` : "");
-}
-function dayName(text) {
-  const [month, day] = text.split("-").map(Number);
-  return `${day} ${MONTHS[month - 1]}`;
-}
-async function openYear(year) {
-  const data = yearView.data = await api("year", { year });
-  $("year-title").textContent = `Shizu'nun ${data.year} yılı`;
-  $("year-pick").hidden = data.years.length < 2;
-  $("year-pick").replaceChildren(...data.years.map((name) => el("option", { value: name, textContent: name, selected: name === data.year })));
-  const slide = (...parts) => el("div", { className: "slide" }, ...parts);
-  const line = (textContent, className = "") => el("p", { textContent, className });
-  const seal = el("canvas"), slides = [];
-  if (painter.status === "ready") painter.paint(seal, 720, 465, { still: true, smile: 1 }, 10);
-  slides.push(slide(...(painter.status === "ready" ? [seal] : []), line(data.year, "big"), line(data.count ? "Shizu ile geçen yılın özeti" : "Bu yıl için henüz kayıt yok. İndirip dinledikçe burası dolar.")));
-  if (data.count) {
-    slides.push(slide(line("Bu yıl"), line(data.count.toLocaleString("tr"), "big"), line(`indirme yaptın, toplam ${bytes(data.bytes)}.`)));
-    const most = Math.max(...data.months);
-    slides.push(slide(line(`En hareketli ayın ${MONTHS[data.months.indexOf(most)]}`, "name"), el("div", { className: "months" }, ...data.months.map((count, index) => {
-      const bar = el("b", { title: `${MONTHS[index]}: ${count}` });
-      bar.style.height = `${count / most * 82}%`;
-      return el("i", {}, bar, MONTHS[index][0]);
-    }))));
-  }
-  if (data.best) slides.push(slide(line("En yoğun günün"), line(dayName(data.best[0]), "big"), line(`Tek günde ${data.best[1]} indirme.`)));
-  if (data.seconds >= 60) slides.push(slide(line("Dinleyip izlediğin süre"), line(duration(data.seconds), "big"), line("Shizu hepsinde yanındaydı.")));
-  if (data.songs.length) {
-    slides.push(slide(line("En çok açtığın"), line(data.songs[0].title, "name"), line(duration(data.songs[0].seconds)),
-      data.songs.length > 1 ? el("ol", {}, ...data.songs.slice(1).map((song) => el("li", {}, el("span", { textContent: song.title }), el("span", { textContent: duration(song.seconds) })))) : null));
-  }
-  if (data.count && painter.status === "ready") {
-    slides.push(slide(line("Hatıra kartın hazır", "name"), line("Kartta yalnızca sayılar yazar, dinlediklerinin adı yazmaz."),
-      el("button", { className: "primary", textContent: "Yıl kartını paylaş", onclick: (event) => makeImage(event.currentTarget, () => drawYear(data), `shizu-${data.year}.png`) })));
-  }
-  $("year-slides").replaceChildren(...slides);
-  showSlide(0);
-  if (!$("year").open) $("year").showModal();
-}
-function showSlide(page) {
-  const slides = [...$("year-slides").children];
-  yearView.page = Math.max(0, Math.min(page, slides.length - 1));
-  slides.forEach((slide, index) => { slide.hidden = index !== yearView.page; });
-  $("year-dots").textContent = `${yearView.page + 1} / ${slides.length}`;
-  $("year-back").disabled = yearView.page === 0;
-  $("year-next").disabled = yearView.page === slides.length - 1;
-}
-function drawYear(data) {
-  const lines = [`${data.count.toLocaleString("tr")} indirme, ${bytes(data.bytes)}`];
-  if (data.seconds >= 60) lines.push(duration(data.seconds) + " dinleme");
-  return drawCard(`Shizu'nun ${data.year} yılı`, lines);
-}
-$("open-year").onclick = attempt(() => openYear());
-$("year-pick").onchange = attempt(() => openYear($("year-pick").value));
-$("year-close").onclick = () => $("year").close();
-$("year-back").onclick = () => showSlide(yearView.page - 1);
-$("year-next").onclick = () => showSlide(yearView.page + 1);
-$("year-slides").onkeydown = (event) => {
-  if (event.key === "ArrowRight" || event.key === "ArrowLeft") showSlide(yearView.page + (event.key === "ArrowRight" ? 1 : -1));
-};
-let swipe = 0;
-$("year-slides").addEventListener("touchstart", (event) => { swipe = event.touches[0].clientX; }, { passive: true });
-$("year-slides").addEventListener("touchend", (event) => {
-  const moved = event.changedTouches[0].clientX - swipe;
-  if (Math.abs(moved) > 45) showSlide(yearView.page + (moved < 0 ? 1 : -1));
-}, { passive: true });
-function renderShizu() {
-  const { count = 0, bytes: total = 0 } = state.stats || {};
-  const open = CUPS.filter(([need]) => count >= need).length;
-  cup = Math.min(Number(remember("cup")) || 0, open - 1);
-  const key = [count, total, cup].join();
-  if ($("cups").dataset.key === key) return;
-  const known = Number(remember("level")) || 0;
-  if (known && open > known) toast(`Shizu ${open}. seviyeye çıktı!`, `${CUPS[open - 1][1]} kulaklık açıldı.`);
-  if (state.stats) remember("level", open);
-  $("cups").dataset.key = key;
-  loadOutfit(count);
-  const gear = GEAR.filter(([need]) => count >= need).length, knownGear = Number(remember("gear")) || 0;
-  if (knownGear && gear > knownGear) toast("Yeni aksesuar!", `${GEAR[gear - 1][1]} Shizu'nun gardırobuna eklendi.`);
-  if (state.stats) remember("gear", gear);
-  const next = GIFTS.find(([need]) => need > count), before = GIFTS.filter(([need]) => need <= count).pop();
-  $("level").textContent = $("strip-level").textContent = `Shizu · ${open}. seviye`;
-  $("totals").textContent = count ? `${count.toLocaleString("tr")} indirme, ${bytes(total)}` : "";
-  $("xp").value = $("strip-xp").value = next ? (count - before[0]) / (next[0] - before[0]) : 1;
-  $("next-gift").textContent = $("strip-gift").textContent = next ? `${next[0] - count} indirme sonra yeni hediye: ${next[1]}` : "Bütün hediyeler açıldı.";
-  $("cups").replaceChildren(...CUPS.map(([need, name, color], index) => {
-    const button = el("button", { type: "button", role: "radio", "aria-checked": String(index === cup), "aria-label": index < open ? name : `${name}, ${need} indirmede açılır`, title: name, disabled: index >= open,
-      onclick: () => { remember("cup", index); $("cups").dataset.key = ""; renderShizu(); } });
-    button.style.setProperty("--cup", color);
-    return button;
-  }));
-  const piece = ([need, name, place, number], index) => {
-    const button = el("button", { type: "button", disabled: count < need, "aria-pressed": String(outfit[place] === number), "aria-label": count < need ? `${name}, ${need} indirmede açılır` : name,
-      onclick: () => { wearGear(index); $("gear").querySelector(`[data-index="${index}"]`).focus(); } }, name, count < need ? el("small", { textContent: `${need} indirmede` }) : "");
-    button.dataset.index = index;
-    return button;
-  };
-  $("gear").replaceChildren(...PLACES.map(([place, label]) => el("div", { className: "gear-row", role: "group", "aria-label": label },
-    el("span", { textContent: label }), el("div", { className: "pieces" }, ...GEAR.map((gear, index) => (gear[2] === place ? piece(gear, index) : null)).filter(Boolean)))));
-  setTimeout(() => mirror.show(), 60); // önce sayfa görünsün
-}
-
 const batch = new Set(); // havuz açıldığından beri görülen indirmeler
 let partyTimer = 0;
 function updatePool() {
@@ -1575,7 +1194,6 @@ async function refreshState() {
     updatePool();
     renderShare();
     renderFollows();
-    renderShizu();
   } catch (error) {
     setHealth("bad", "Bağlı değil");
     throw error;

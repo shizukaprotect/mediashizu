@@ -1,5 +1,12 @@
 # MediaShizu sürüm notları
 
+## 0.9.0
+
+- **Sadeleşti:** uygulama artık yalnızca indirme, dinleme ve dönüştürme üzerine. Shizu sekmesi, gardırop ve seviyeler, yıl özeti, kart, sticker, ses efektleri, uyku zamanlayıcısı, zil sesi, GIF, kar ve havai fişek kaldırıldı.
+- Dinleme süresi ve indirme günlüğü artık tutulmaz.
+- Daha önce hazırladığın zil sesi, GIF ve efektli ses dosyaları listede kalır.
+- Android'in geri tuşu oynatıcıyı yeniden kapatır (0.8.1'de bozulmuştu).
+
 ## 0.8.1
 
 - **Dans kaldırıldı:** fok dansları, dans videosu, şarkı seçme ve Shizu'nun ritmi artık yok. Müzik çalarken Shizu sakin sakin yüzer.

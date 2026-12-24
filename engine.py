@@ -28,7 +28,7 @@ from yt_dlp.utils import DownloadCancelled, DownloadError, download_range_func, 
 import parts
 import studio
 
-VERSION = "0.8.1"
+VERSION = "0.9.0"
 
 DATA_DIR = Path(os.environ.get("MEDIASHIZU_DATA") or Path.home() / ".mediashizu")
 IS_TERMUX = "com.termux" in os.environ.get("PREFIX", "")
@@ -42,7 +42,6 @@ MAX_HISTORY = 200
 MAX_ERRORS = 500
 MAX_FOLLOWS = 50
 MAX_FAVORITES = 500
-MAX_SONGS = 400  # yıl özetinde ayrı ayrı sayılan kayıt sayısı
 KNOWN_FOR = 20 * 60  # çözülen bağlantı bu kadar saniye yeniden çözülmeden indirilir
 FOLLOW_SCAN = 1000  # takip edilen listede bakılan öğe sayısı
 FOLLOW_EVERY = 6 * 3600
@@ -285,8 +284,6 @@ class Engine:
             "hours": "",
         }
         self.follows: dict[str, dict] = {}
-        self.stats: dict | None = None
-        self.diary: dict[str, dict] = {}  # yıl -> günler ve dinlenenler
         self.checking = threading.Lock()
         self.known: dict[str, tuple[float, dict]] = {}  # az önce çözülen bağlantılar
         self.startup = ""  # tanılama raporundaki açılış süreleri
@@ -321,10 +318,6 @@ class Engine:
             break
         else:
             return
-        if not self.diary:  # günlük tutulmadan önceki indirmeler de özete girsin
-            for job in self.jobs.values():
-                if job["status"] == "done" and not job.get("tool"):
-                    self._note(job.get("created"), size=job.get("size") or 0)
         for job in self.jobs.values():
             if job["status"] in ACTIVE or job["status"] == "cancelled":
                 job.update(status="paused", speed=None, eta=None)
@@ -348,10 +341,10 @@ class Engine:
             pass
 
     def _adopt(self, state: dict) -> None:
-        """Kayıttaki sağlam girdileri alır; tek bozuk girdi bütün geçmişi, favorileri ve günlüğü götürmesin."""
+        """Kayıttaki sağlam girdileri alır; tek bozuk girdi bütün geçmişi ve favorileri götürmesin."""
         number = lambda value: isinstance(value, (int, float)) and not isinstance(value, bool)  # noqa: E731
         named = lambda row, *keys: isinstance(row, dict) and all(isinstance(row.get(k), str) and row[k] for k in keys)  # noqa: E731
-        rows, lists, years = state["jobs"], state.get("follows") or [], state.get("diary") or {}
+        rows, lists = state["jobs"], state.get("follows") or []
         jobs = {}
         for row in list(rows):
             if named(row, "id", "url", "status"):
@@ -359,19 +352,9 @@ class Engine:
                 jobs[row["id"]] = JOB | {"created": time.time()} | fit
         follows = {row["id"]: {"title": "Liste", "choice": "best", "added": 0, "error": None} | row | {"checked": row["checked"] if number(row.get("checked")) else 0}
                    for row in lists if named(row, "id", "url") and isinstance(row.get("seen"), list)}
-        diary = {}
-        for name, year in years.items():
-            if isinstance(year, dict) and isinstance(year.get("days"), dict) and isinstance(year.get("songs"), dict):
-                diary[name] = {
-                    "days": {k: v for k, v in year["days"].items() if re.fullmatch(r"(0[1-9]|1[0-2])-\d\d", k)
-                             and isinstance(v, list) and len(v) == 3 and all(map(number, v))},
-                    "songs": {k: v for k, v in year["songs"].items() if isinstance(v, list) and len(v) == 3 and number(v[1])},
-                }
-        stats = state.get("stats")
         self.settings.update({k: v for k, v in state["settings"].items() if k in self.settings and type(v) is type(self.settings[k])})
-        self.stats = stats if isinstance(stats, dict) and number(stats.get("count")) and number(stats.get("bytes")) else None
-        self.jobs, self.follows, self.diary = jobs, follows, diary
-        if len(jobs) < len(rows) or len(follows) < len(lists) or len(diary) < len(years):
+        self.jobs, self.follows = jobs, follows
+        if len(jobs) < len(rows) or len(follows) < len(lists):
             print("Kayıttaki bozuk girdiler atlandı.", file=sys.stderr)
             self._keep_damaged()
 
@@ -391,7 +374,7 @@ class Engine:
                 for old in ended[: max(0, len(ended) - most)]:
                     self._drop_temp(old)
                     del self.jobs[old["id"]]
-            payload = {"settings": self.settings, "jobs": list(self.jobs.values()), "follows": list(self.follows.values()), "stats": self._stats(), "diary": self.diary}
+            payload = {"settings": self.settings, "jobs": list(self.jobs.values()), "follows": list(self.follows.values())}
             try:
                 temp = self.state_file.with_suffix(".tmp")
                 write_private(temp, json.dumps(payload))  # yarım kalmış emoji de yazılabilsin diye ASCII
@@ -400,55 +383,6 @@ class Engine:
                 temp.replace(self.state_file)
             except OSError as error:  # disk doluysa bile kuyruk işlemeye devam etmeli
                 print(f"Kayıt yazılamadı: {error}", file=sys.stderr)
-
-    def _stats(self) -> dict:
-        """Listeden silinse de kalan toplamlar; Shizu bunlarla büyür."""
-        if not self.stats:
-            done = [j for j in self.jobs.values() if j["status"] == "done"]
-            self.stats = {"count": len(done), "bytes": sum(j["size"] or 0 for j in done)}
-        return self.stats
-
-    # ---------- yıl özeti ----------
-    def _note(self, moment: float | None = None, size: int | None = None, seconds: float = 0, job: dict | None = None) -> None:
-        """Günün indirme ve dinleme toplamına ekler. Yalnızca bu cihazda tutulur."""
-        day = time.localtime(moment or time.time())
-        year = self.diary.setdefault(str(day.tm_year), {"days": {}, "songs": {}})
-        totals = year["days"].setdefault(f"{day.tm_mon:02}-{day.tm_mday:02}", [0, 0, 0])
-        if size is not None:
-            totals[0] += 1
-            totals[1] += size
-        totals[2] = round(totals[2] + seconds, 1)
-        if job and seconds:
-            songs = year["songs"]
-            key = f"{job['url']}#{job['item'] or ''}"
-            song = songs.setdefault(key, [job["title"], 0, job["thumb"]])
-            song[1] = round(song[1] + seconds, 1)
-            if len(songs) > MAX_SONGS:
-                del songs[min((k for k in songs if k != key), key=lambda k: songs[k][1])]
-
-    def listened(self, job_id: object, seconds: object) -> None:
-        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 0 < seconds <= 60:
-            raise UserError("Süre geçersiz.")
-        with self.lock:
-            self._note(seconds=seconds, job=self._get(job_id))
-            self._save()
-
-    def year(self, wanted: object = None) -> dict:
-        with self.lock:
-            name = str(wanted or time.localtime().tm_year)
-            data = self.diary.get(name) or {"days": {}, "songs": {}}
-            days = data["days"]
-            months = [0] * 12
-            for day, totals in days.items():
-                months[int(day[:2]) - 1] += totals[0]
-            busiest = max(days, key=lambda d: days[d][0], default=None)
-            songs = sorted(data["songs"].values(), key=lambda song: -song[1])[:5]
-            return {
-                "year": name, "years": sorted(self.diary, reverse=True), "months": months,
-                "count": sum(d[0] for d in days.values()), "bytes": sum(d[1] for d in days.values()), "seconds": sum(d[2] for d in days.values()),
-                "best": [busiest, days[busiest][0]] if busiest and days[busiest][0] else None, "active": len(days),
-                "songs": [{"title": title, "seconds": seconds, "thumb": thumb} for title, seconds, thumb in songs],
-            }
 
     def favorite(self, job_id: object, on: object) -> None:
         with self.lock:
@@ -476,7 +410,6 @@ class Engine:
                 "version": VERSION,
                 "js": bool(self.js),
                 "waiting": self._must_wait(),
-                "stats": dict(self._stats()),
                 "follows": [{k: v for k, v in f.items() if k != "seen"} for f in self.follows.values()],
                 "cookies": self.cookie_summary(),
                 "settings": dict(self.settings),
@@ -1131,10 +1064,6 @@ class Engine:
                 raise UserError("İndirme bitti ama dosya oluşmadı.")
             path = self._place(job, Path(ready))
             with self.lock:
-                self._stats()
-                self.stats["count"] += 1
-                self.stats["bytes"] += os.path.getsize(path)
-                self._note(size=os.path.getsize(path))
                 job.update(status="done", percent=100, path=path, size=os.path.getsize(path), error=None, detail=None)
                 job.pop("old", None)
             self._drop_temp(job)

@@ -12,7 +12,7 @@ async function work({ id, start, width, height, options, strips }) {
     const canvas = new OffscreenCanvas(8, 8);
     canvas.addEventListener("webglcontextlost", () => postMessage({ lost: true }));
     scene = new ShizuScene(canvas);
-    await scene.prepare(true);
+    await scene.prepare();
     return postMessage({ id, ok: true });
   }
   const { head, spent } = await scene.render(width, height, options, strips, true);

@@ -28,14 +28,14 @@ ilerlemenle birlikte denizde yüzer, hepsi bitince suya dalar.
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src="docs/assets/readme/app-home.png" alt="İndir ekranı, Shizu gün batımında yüzde 54 ilerlemede yüzüyor"><br><b>İndir</b><br><sub>Yapıştır, tek dokunuş</sub></td>
-    <td align="center" width="33%"><img src="docs/assets/readme/app-shizu.png" alt="Gardıropla birlikte Shizu sekmesi"><br><b>Shizu</b><br><sub>Seviye ve gardırop</sub></td>
-    <td align="center" width="33%"><img src="docs/assets/readme/app-player.png" alt="Oynatıcı, ses efektleri açık, Shizu gün batımında yüzüyor"><br><b>Dinle</b><br><sub>Efektler ve uyku zamanlayıcısı</sub></td>
+    <td align="center" width="33%"><img src="docs/assets/readme/app-home.png" alt="İndir ekranı, Shizu yüzde 54 ilerlemede yüzüyor"><br><b>İndir</b><br><sub>Yapıştır, tek dokunuş</sub></td>
+    <td align="center" width="33%"><img src="docs/assets/readme/app-list.png" alt="Biten indirmeler listesi"><br><b>Liste</b><br><sub>Oynat, paylaş, dönüştür</sub></td>
+    <td align="center" width="33%"><img src="docs/assets/readme/app-player.png" alt="Oynatıcı, müzik çalarken Shizu yüzüyor"><br><b>Dinle</b><br><sub>Hız, sıra, favoriler</sub></td>
   </tr>
   <tr>
-    <td align="center" width="33%"><img src="docs/assets/readme/app-list.png" alt="Biten indirmeler listesi"><br><b>Liste</b><br><sub>Oynat, paylaş, dönüştür</sub></td>
-    <td align="center" width="33%"><img src="docs/assets/readme/app-studio.png" alt="Altı dönüştürme seçeneğiyle Atölye"><br><b>Atölye</b><br><sub>Cihazında hazırlanır</sub></td>
-    <td align="center" width="33%"><img src="docs/assets/readme/app-year.png" alt="Aylara göre grafikli yıl özeti"><br><b>Shizu'nun Yılı</b><br><sub>Yalnızca cihazında</sub></td>
+    <td align="center" width="33%"><img src="docs/assets/readme/app-studio.png" alt="Üç dönüştürme seçeneğiyle Atölye"><br><b>Atölye</b><br><sub>Cihazında hazırlanır</sub></td>
+    <td align="center" width="33%"><img src="docs/assets/readme/app-settings.png" alt="Ayarlar ekranı"><br><b>Ayarlar</b><br><sub>Gruplu ve sade</sub></td>
+    <td align="center" width="33%"><img src="docs/assets/readme/app-light.png" alt="Açık temada indirme ekranı"><br><b>Açık tema</b><br><sub>Koyu, açık veya sistem</sub></td>
   </tr>
 </table>
 
@@ -47,7 +47,7 @@ ilerlemenle birlikte denizde yüzer, hepsi bitince suya dalar.
 
 <img src="docs/assets/readme/h-02-tr.png" width="100%" alt="02 Öne çıkanlar">
 
-<img src="docs/assets/readme/highlights-tr.jpg" width="100%" alt="Tek dokunuş: yapıştır, insin. Dinleme: havasını değiştir. Atölye: dönüştür. Gardırop: Shizu büyür.">
+<img src="docs/assets/readme/highlights-tr.jpg" width="100%" alt="Yapıştır, insin. 16 bağlantı. Kaldığı yerden sürer. Atölyede dönüştür.">
 
 **İndirme**
 
@@ -60,14 +60,11 @@ ilerlemenle birlikte denizde yüzer, hepsi bitince suya dalar.
 
 **Dinleme**
 
-- **Ses efektleri.** Yavaş ve yankılı, hızlı, 8D ve bas. Oynatıcıda dinle veya MP3 olarak kaydet.
-- **Favoriler, karışık çalma, tekrar, hız** ve sesi yavaşça kısan **uyku zamanlayıcısı.**
+- **Favoriler, karışık çalma, tekrar ve hız.** Uzun kayıtlar kaldığı yerden açılır.
 
 **Shizu**
 
-- **Gardırop.** İndirdikçe 5 kulaklık rengi ve 7 aksesuar açılır: bereden sırtındaki penguene kadar.
-- **Canlı deniz.** Gün doğumu, gün batımı, kışın kar ve yılbaşında havai fişek saatine uyar.
-- **Yıl özeti, Shizu kartı ve sticker.** Kartta yalnızca sayılar yazar, içerik adı yazmaz.
+- **İlerlemeni gösterir.** İndirme sürerken denizde yüzer, bitince suya dalar. Gökyüzü saatine göre değişir. İstersen 3B görünümü ve sesleri kapatabilirsin.
 - **Android widget'ı** indirme ilerlemesini ana ekranında gösterir.
 
 <details>
@@ -105,11 +102,8 @@ Biten bir indirmenin **⋯** menüsünden **Dönüştür**'ü seç:
 | Araç | Ne yapar |
 |---|---|
 | **Durum videosu** | Uzun videoyu 30, 60 veya 90 saniyelik parçalara böler, en çok 20 parça |
-| **Zil sesi** | Seçtiğin andan 15, 30 veya 40 saniye keser, başını ve sonunu yumuşatır |
-| **GIF** | 3, 5 veya 8 saniyeyi hareketli resme çevirir |
 | **Küçült** | Videoyu 8, 16, 25 veya 50 MB altına indirir. Çok uzun videolar sığmayabilir |
 | **MP3 yap** | Yalnızca sesini alır |
-| **Efektli ses** | Yavaş, hızlı, 8D veya baslı MP3 yapar |
 
 <a id="kurulum"></a>
 
@@ -177,7 +171,7 @@ Betik, biri eksikse Python, FFmpeg ve Node.js'i kurar ve MediaShizu'yu tarayıc�
 - **Her sitenin koşullarına** ve yaşadığın yerin yasalarına uy. Teknik olarak mümkün olması izin demek değildir.
 - **DRM aşılmaz.** MediaShizu kopya korumasını kaldırmaz, korumalı içerik indirilmez.
 - **Özel ve giriş isteyen içerik yalnızca kendi hesabınla,** o hesabın görebildiği kadarıyla.
-- **Paylaşmak ayrı bir haktır.** Zil sesi, GIF ve kesitlerdeki şarkılar için de geçerlidir.
+- **Paylaşmak ayrı bir haktır.** Kesitlerdeki ve durum videolarındaki şarkılar için de geçerlidir.
 
 MediaShizu hiçbir siteyle bağlantılı değildir. İndirdiğinden ve paylaştığından sen sorumlusun.
 
@@ -187,7 +181,7 @@ MediaShizu hiçbir siteyle bağlantılı değildir. İndirdiğinden ve paylaşt�
 
 - **Ara sunucu yok.** Bağlantılar cihazından doğrudan siteye gider. Uygulamada hesap ve izleme yok.
 - **Diğer bağlantı güncelleme denetimidir.** Android'de uygulama açıldığında, yaklaşık günde bir kez GitHub'da yeni yt-dlp arar. Bilgisayarda ve Termux'ta başlatma betiği her açılışta Python paketlerini `pip` ile denetler (varsayılan olarak PyPI). Her bağlantıda olduğu gibi bu hizmetler IP adresini görür, indirdiğin bağlantılar gönderilmez.
-- **Dönüştürmeler ve yıl özeti cihazında kalır.**
+- **Dönüştürmeler cihazında kalır.**
 - **Yalnızca bu cihaz yönetir.** Uygulama `127.0.0.1` adresini dinler. Telefon bağlantısı sen açana kadar kapalıdır, 8 haneli kod ister ve 12 saat sonra kapanır.
 - **Telefon bağlantısı şifrelenmez.** Yalnızca güvendiğin ev ağında kullan.
 - **Çerezler yalnızca ait oldukları site için kullanılır.** Hesabının olduğu bir site için `cookies.txt` ekleyebilirsin. Dosya bu cihazda saklanır. Arayüz yalnızca site adlarını gösterir, rapor yalnızca dosyanın var olup olmadığını yazar. O dosyayı kimseyle paylaşma.
@@ -235,8 +229,7 @@ kaynak kodunu da aynı lisansla sunmalıdır.
 
 **Maskot ve adlar.** Shizu karakteri, görselleri, "Shizu" ve "MediaShizu" adları © 2026 shizukaprotect, tüm hakları
 saklıdır. Kodun lisansı bunları başka bir ürünün kimliği olarak kullanma izni vermez: değiştirilmiş sürümler kendi
-adını ve kendi maskotunu kullanır. MediaShizu'yu değiştirmeden dağıtabilir, yaptığı kart ve sticker'ları
-paylaşabilirsin, bkz. [`web/LISANS-maskot.txt`](web/LISANS-maskot.txt).
+adını ve kendi maskotunu kullanır. MediaShizu'yu değiştirmeden dağıtabilirsin, bkz. [`web/LISANS-maskot.txt`](web/LISANS-maskot.txt).
 
 **Diğer parçalar.** DM Sans yazı tipi **SIL Open Font License** altındadır. MediaShizu,
 [yt-dlp](https://github.com/yt-dlp/yt-dlp) ve [FFmpeg](https://ffmpeg.org) kullanır. APK ayrıca **GPL-3.0** lisanslı

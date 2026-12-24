@@ -5,9 +5,8 @@
 const SHIZU_VERTEX = "attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}";
 const SHIZU_FRAGMENT = `
 precision highp float;
-uniform vec2 uRes; uniform float uT, uX, uLeap, uDay, uClosed, uSmile; uniform vec3 uCup; uniform float uHat, uGlasses, uWear, uBeat, uDepth, uWarm, uSnow, uFire, uRider;
+uniform vec2 uRes; uniform float uT, uX, uLeap, uDay, uClosed, uSmile; uniform float uBeat, uDepth, uWarm;
 #define PI 3.14159265
-const float uStill=STILL==1?1.:0.; // iki ayrı program: 1 duran Shizu, 0 deniz
 mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
 float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -27,29 +26,23 @@ void pose(){
     vec3 arc=vec3(uX+1.35*k+.25*min(deep,1.),mix(-.40,-1.75,k)+2.32*sin(PI*k)-2.2*deep,0.);
     gPos=mix(gPos,arc,a); gPitch=mix(gPitch,-mix(.42,1.,smoothstep(0.,.16,k))*cos(PI*k)+.30*k,a);
   }
-  if(uStill>.5){gPos=vec3(.24,0.,0.);gPitch=0.;}
 }
 vec3 toLocal(vec3 p){p-=gPos;p.xy=rot(-gPitch)*p.xy;p.xz=rot(-gYaw)*p.xz;return p;}
-vec3 toHead(vec3 p){p-=vec3(.93,.36-.03*uClosed*uStill,0.);p.xz=rot(-gTurn)*p.xz;p.xy=rot(.07*uClosed*uStill)*p.xy;return p;}
-vec3 scarfFrame(vec3 l){return l-vec3(.52,.10,0.);}
-vec3 ringFrame(vec3 l){return l-vec3(-.22,0.,0.);}
-vec3 riderFrame(vec3 l){float k=max(0.,-l.x-.1);l.y-=k*k*(.10*sin(uT*(uLeap>0.?9.:5.2)-k*1.4)*(1.-uStill)+.05+.10*uStill);return l;}
-
-vec3 toRider(vec3 q){q-=vec3(uWear>1.5?-.80:-.66,uWear>1.5?.34:.40,0.);q.xz=rot(.62)*q.xz;q.xy=rot(-.06*sin(uT*2.1+1.)*(1.-uStill))*q.xy;return q;}
+vec3 toHead(vec3 p){p-=vec3(.93,.36,0.);p.xz=rot(-gTurn)*p.xz;return p;}
 // x: uzaklık, y: malzeme (1 kürk, 2 koyu parlak, 3 kulaklık, 4 yastık)
 vec2 map(vec3 w){
   vec3 p=toLocal(w), h=toHead(p);
-  float swim=1.-uStill, back=max(0.,-p.x-.1);
-  vec3 q=p; q.y-=back*back*(.10*sin(uT*(uLeap>0.?9.:5.2)-back*1.4)*swim+.05+.10*uStill);
+  float back=max(0.,-p.x-.1);
+  vec3 q=p; q.y-=back*back*(.10*sin(uT*(uLeap>0.?9.:5.2)-back*1.4)+.05);
   float d=el(q-vec3(-.12,0.,0.),vec3(1.02,.50,.54));
   d=smin(d,cone(q,vec3(-.72,-.02,0.),vec3(-1.60,.02,0.),.33,.10),.30);
   vec3 t=q-vec3(-1.62,.03,0.); t.z=abs(t.z); t.xz=rot(-.55)*t.xz; t.xy=rot(.30)*t.xy;
   d=smin(d,el(t-vec3(-.24,0.,.03),vec3(.32,.050,.135)),.10);
   vec3 f=q-vec3(.30,-.24,0.); float sd=sign(f.z); f.z=abs(f.z)-.40;
-  float flap=.55+.38*sin(uT*3.4+sd*.5)*swim-1.20*uStill;
+  float flap=.55+.38*sin(uT*3.4+sd*.5);
   f.yz=rot(-flap)*f.yz; f.xz=rot(-.55)*f.xz;
   d=smin(d,el(f-vec3(0.,0.,.26),vec3(.155,.052,.34)),.13);
-  float far=length(h-vec3(-.02,uHat>.5?.10:0.,0.))-(uHat>.5?.78:.68); // başın tamamı bu kürenin içinde
+  float far=length(h-vec3(-.02,0.,0.))-.68; // başın tamamı bu kürenin içinde
   bool near=far<.36; vec3 m=h; m.z=abs(m.z);
   if(near){ // uzaktaki ışın için başın ayrıntısı hesaplanmaz
   d=smin(d,el(h,vec3(.50,.47,.50)),.26);
@@ -72,55 +65,10 @@ vec2 map(vec3 w){
   float no=el(n,vec3(.050,.056,.085))*.7; if(no<r.x)r=vec2(no,2.);
   float mo=max(abs(length(m.yz-vec2(-.150,.062))-.062)-.008,max(m.y+.150,abs(m.x-.50)-.12)); if(mo<r.x&&h.x>.3)r=vec2(max(mo,abs(d)-.012),2.);
   // kulaklık
-  vec3 b=h-vec3(-.03,.02,0.); float ring=length(vec2(length(b.yz*vec2(1.,.96))-.525,b.x*.55))-.036; ring=max(ring,-b.y+.02); if(uHat>.5&&uHat<1.5)ring=max(ring,b.y-.24);
+  vec3 b=h-vec3(-.03,.02,0.); float ring=length(vec2(length(b.yz*vec2(1.,.96))-.525,b.x*.55))-.036; ring=max(ring,-b.y+.02);
   if(ring<r.x)r=vec2(ring,3.);
   vec3 c=vec3(b.x,b.y+.02,abs(b.z)-.545); float cup=length(vec2(max(length(c.xy)-.135,0.),max(abs(c.z)-.045,0.)))-.045; if(cup<r.x)r=vec2(cup,3.);
   c.z+=.085; float pad=length(vec2(length(c.xy)-.125,c.z))-.055; if(pad<r.x)r=vec2(pad,4.);
-  // baş aksesuarı
-  if(uHat>.5&&uHat<1.5){ // bere
-    vec3 k=h-vec3(-.07,.13,0.); float w=el(k,vec3(.485,.475,.515)); w=max(w,-(k.y-.17+k.x*.30));
-    vec3 rim=vec3(k.x,k.y-.19+k.x*.30,k.z); float e=length(vec2(length(rim.xz*vec2(1.04,1.))-.455,rim.y))-.062;
-    w=smin(w,e,.03); w=min(w,length(k-vec3(-.03,.535,0.))-.115+.012*noise3(p*30.)); if(w<r.x)r=vec2(w*.85,5.);
-  }else if(uHat>1.5){ // taç
-    vec3 k=h-vec3(-.03,.63,0.); k.xy=rot(.10)*k.xy; float a=atan(k.z,k.x),q=length(k.xz)-(.225+k.y*.22);
-    float top=.065+.085*abs(fract(a*5./(2.*PI))*2.-1.); float w=max(abs(q)-.014,max(-k.y-.10,k.y-top)); w=min(w,length(vec2(q,k.y+.085))-.030);
-    if(w<r.x)r=vec2(w*.7,6.);
-  }
-  if(uGlasses>.5){ // güneş gözlüğü
-    vec3 k=m-vec3(.485,.085,.225); k.xz=rot(.62)*k.xz; vec3 a=abs(k)-vec3(.010,.078,.112); float w=length(max(a,0.))+min(max(a.x,max(a.y,a.z)),0.)-.055;
-    if(w<r.x)r=vec2(w,2.);
-    vec3 br=h-vec3(.535,.125,0.); float bar=length(vec2(br.x+br.z*br.z*1.2,br.y))-.018; bar=max(bar,abs(br.z)-.12);
-    float side=length(vec2(m.y-.125,m.z-.415-(.30-m.x)*.22))-.018; side=max(side,max(-m.x-.02,m.x-.40)); bar=min(bar,side); if(bar<r.x)r=vec2(bar,2.);
-  }
-  }
-  // gövde aksesuarı
-  if(uWear>.5&&uWear<1.5){ // atkı
-    vec3 k=scarfFrame(p); k.xy=rot(-.62)*k.xy;
-    float a=atan(k.z,k.y);
-    float w=length(vec2(length(k.yz*vec2(1.,.95))-.50,k.x*.60))-.115+.008*sin(a*46.); 
-    vec3 t=p-vec3(.66,-.30,.40);
-    t.xy=rot(.18+.10*sin(uT*2.6))*t.xy; vec3 b=abs(t-vec3(0.,-.10,-.03))-vec3(.085,.20,.022); w=min(w,length(max(b,0.))+min(max(b.x,max(b.y,b.z)),0.)-.03);
-    if(w<r.x)r=vec2(w*.8,5.);
-  }else if(uWear>1.5){ // can simidi
-    vec3 k=ringFrame(q); k.xy=rot(.10)*k.xy; float w=length(vec2(length(k.yz)-.60,k.x))-.155; if(w<r.x)r=vec2(w,7.);
-  }
-  // sırttaki arkadaş
-  if(uRider>.5){
-    vec3 k=toRider(riderFrame(p)); float z=abs(k.z);
-    if(length(k-vec3(0.,.3,0.))>.75){float w=length(k-vec3(0.,.3,0.))-.6;if(w<r.x)r=vec2(w,8.);}
-    else{
-      float w,b,ey;
-      if(uRider<1.5){ // lastik ördek
-        w=smin(el(k-vec3(0.,.16,0.),vec3(.26,.17,.19)),el(k-vec3(-.23,.25,0.),vec3(.09,.09,.07)),.08);
-        w=smin(w,length(k-vec3(.12,.41,0.))-.145,.05); w=smin(w,el(vec3(k.x+.02,k.y-.20,z-.18),vec3(.14,.09,.04)),.03);
-        b=el(k-vec3(.285,.385,0.),vec3(.095,.030,.075)); ey=length(vec3(k.x-.215,k.y-.455,z-.082))-.027;
-      }else{ // penguen
-        w=smin(el(k-vec3(0.,.25,0.),vec3(.20,.27,.21)),length(k-vec3(.02,.55,0.))-.165,.09);
-        vec3 a=vec3(k.x,k.y-.27,z-.215); a.yz=rot(.35+.18*sin(uT*5.)*(1.-uStill))*a.yz; w=smin(w,el(a,vec3(.075,.17,.032)),.03);
-        b=el(k-vec3(.205,.535,0.),vec3(.080,.030,.042)); b=min(b,el(vec3(k.x-.11,k.y-.01,z-.095),vec3(.12,.035,.075))); ey=length(vec3(k.x-.150,k.y-.595,z-.072))-.025;
-      }
-      if(w<r.x)r=vec2(w*.9,8.); if(b<r.x)r=vec2(b*.9,9.); if(ey<r.x)r=vec2(ey,2.);
-    }
   }
   return r;
 }
@@ -143,7 +91,7 @@ vec3 sky(vec3 d){
   return c;
 }
 vec3 shade(vec3 p,vec3 d,float id){
-  vec3 n=normalAt(p),l=toLocal(p),h=toHead(l); float wet=1.-uStill;
+  vec3 n=normalAt(p),l=toLocal(p),h=toHead(l);
   vec3 alb; float gloss=30.,spec=.22;
   if(id<1.5){
     float back=smoothstep(-.25,.55,l.y+.25*noise3(l*2.2)-.12*l.x);
@@ -156,23 +104,10 @@ vec3 shade(vec3 p,vec3 d,float id){
     alb=mix(alb,vec3(.16,.13,.18),.75*smoothstep(.135,.100,length(m-vec3(.385,.085,.235)))*step(.2,h.x)*(1.-uClosed));
     vec2 w=(m.yz-vec2(-.115,.150))*vec2(1.,1.); vec2 cell=mod(w+.0,.046)-.023;
     alb*=1.-.55*smoothstep(.0095,.005,length(cell))*smoothstep(.085,.06,length(w))*step(.42,h.x);
-    spec=mix(.10,.42,wet); gloss=mix(18.,46.,wet);
+    spec=.42; gloss=46.;
   }else if(id<2.5){alb=vec3(.022,.018,.026);spec=1.5;gloss=170.;}
-  else if(id<3.5){alb=uCup;spec=.75;gloss=85.;}
-  else if(id<4.5){alb=vec3(.055,.050,.085);spec=.10;gloss=12.;}
-  else if(id<5.5){ // örgü: çizgiler ve ilmekler
-    bool hat=uHat>.5&&uHat<1.5&&h.y>.17&&length(h)<.95; vec3 k=hat?h:scarfFrame(l); float band=hat?k.y*7.:atan(k.z,k.y)*3.2;
-    alb=mix(vec3(.88,.10,.16),vec3(.96,.93,.90),step(.5,fract(band))); if(hat&&h.y>.55)alb=vec3(.97,.95,.93);
-    alb*=.78+.30*noise(vec2(band*9.,(k.x+k.z)*46.)); spec=.03; gloss=8.;}
-  else if(id<6.5){alb=vec3(.95,.62,.13);spec=1.7;gloss=70.;}
-  else if(id>8.5){alb=vec3(.97,.42,.06);spec=.6;gloss=50.;}
-  else if(id>7.5){
-    vec3 k=toRider(riderFrame(l));
-    if(uRider<1.5){alb=vec3(1.,.72,.05);spec=.8;gloss=60.;}
-    else{ float belly=smoothstep(.150,.125,length(vec2(k.z,(k.y-.24)*.62)))*step(.05,k.x),face=smoothstep(.095,.075,length(vec2(abs(k.z)-.062,k.y-.565)))*step(.08,k.x);
-      alb=mix(vec3(.045,.06,.11),vec3(.96,.95,.93),max(belly,face)); spec=.25; gloss=26.; }
-  }
-  else{ vec3 k=ringFrame(l); alb=mix(vec3(.98,.33,.07),vec3(.97,.96,.94),step(.5,fract(atan(k.z,k.y)/PI*2.+.25))); spec=.65; gloss=50.;}
+  else if(id<3.5){alb=vec3(.36,.29,.9);spec=.75;gloss=85.;}
+  else{alb=vec3(.055,.050,.085);spec=.10;gloss=12.;}
   float dif=max(dot(n,gSun),0.),sh=1.;
   if(dif>0.){float t=.05;for(int i=0;i<14;i++){float r=map(p+gSun*t).x;sh=min(sh,9.*r/t);t+=clamp(r,.03,.16);if(sh<.02||t>1.5)break;}sh=clamp(sh,0.,1.);}
   float ao=1.;for(int i=0;i<2;i++){float k=i==0?.13:.32,m=i==0?.55:.45;ao*=clamp(1.-m+m*map(p+n*k).x/k,0.,1.);}
@@ -183,7 +118,7 @@ vec3 shade(vec3 p,vec3 d,float id){
   if(id<1.5)c+=alb*vec3(.20,.09,.07)*pow(1.-abs(dot(n,d)),2.)*wrap;
   vec3 hv=normalize(gSun-d); float fr=pow(1.-max(dot(n,-d),0.),4.);
   c+=key*spec*pow(max(dot(n,hv),0.),gloss)*sh;
-  vec3 rf=reflect(d,n); c+=sky(rf)*(fr*.55+(id>1.5&&id<2.5?.16:0.)+(id>2.5&&id<3.5?.07:0.)+(id>5.5&&id<6.5?.45:0.))*ao;
+  vec3 rf=reflect(d,n); c+=sky(rf)*(fr*.55+(id>1.5&&id<2.5?.16:0.)+(id>2.5&&id<3.5?.07:0.))*ao;
   if(id>1.5&&id<2.5&&h.x>.2&&h.y>.0){vec3 k=normalize(vec3(-.35,.75,1.));c+=vec3(1.)*smoothstep(.955,.975,dot(n,k));}
   return c;
 }
@@ -197,15 +132,11 @@ float wave(vec2 p){
 vec3 waveN(vec2 p){float e=.03,a=wave(p);return normalize(vec3(a-wave(p+vec2(e,0.)),e,a-wave(p+vec2(0.,e))));}
 vec4 render(vec2 uv){
   vec3 o=vec3(0.,3.15,13.),tgt=vec3(0.,.62,0.);
-  if(uStill>.5){o=vec3(0.,2.2,13.);tgt=vec3(.0,.10,0.);}
   // yatay olarak paralel izdüşüm: kenarlarda bozulma olmaz
   vec3 fw=normalize(tgt-o),up=normalize(cross(vec3(1.,0.,0.),fw)); up=up.y<0.?-up:up;
-  float zoom=uStill>.5?1.28:1.42;
+  float zoom=1.42;
   o+=vec3(uv.x*zoom,0.,0.)+up*uv.y*zoom*.93; vec3 d=normalize(fw+up*uv.y*.035);
-  vec2 hit=march(o,d,uStill>.5?90:64);
-#if STILL==1
-  if(hit.x<0.)return vec4(0.); return vec4(shade(o+d*hit.x,d,hit.y),1.);
-#else
+  vec2 hit=march(o,d,64);
   float tw=d.y<0.?-o.y/d.y:1e5;
   for(int i=0;i<4;i++){vec3 p=o+d*tw;tw+=(p.y-wave(p.xz))/-d.y;}
   vec3 far=vec3(0.),bg=sky(normalize(vec3(uv.x*.16,uv.y*.36+.08,-1.)));
@@ -259,28 +190,10 @@ vec4 render(vec2 uv){
       vec2 sc=(vec2(uv.x*1.42,uv.y*1.42+.62)-q); float r=.018+.034*hash(vec2(k,5.)); float g=length(sc);
       if(q.y>-.05)c=mix(c,mix(vec3(.62,.66,1.),vec3(.95,1.,1.),uDay)*(.65+.9*smoothstep(r,.0,length(sc-vec2(-r,r)*.35))),smoothstep(r,r*.55,g)*.9);}
   }
-  if(uFire>.5&&uv.y>-.1&&hit.x<0.){ // yılbaşı
-    float wide=uRes.x/uRes.y;
-    for(int b=0;b<3;b++){
-      float t=uT*.42+float(b)*.37,k=floor(t),f=fract(t); vec2 m=vec2((hash(vec2(k,float(b)))-.5)*1.7*wide,.35+.42*hash(vec2(float(b),k+4.))),v=uv-m; v.y+=.16*f*f;
-      if(length(v)>.62)continue;
-      vec3 tone=.55+.45*cos(6.3*(hash(vec2(k+7.,float(b)))+vec3(0.,.33,.67))); float glow=0.,open=.52*(1.-pow(1.-f,3.));
-      for(int j=0;j<22;j++){float n=float(j),a=n*PI/11.+k; vec2 e=v-vec2(cos(a),sin(a))*open*(mod(n,2.)<.5?1.:.55)*(.86+.14*hash(vec2(n,k))); glow+=.00040/(dot(e,e)+.00012);}
-      glow*=smoothstep(.62,.42,length(v));
-      c+=tone*min(glow,2.5)*(1.-f)*(1.-f)*smoothstep(-.1,.1,uv.y);
-    }
-  }
-  if(uSnow>.01){ // kar
-    float s=0.;
-    for(int i=0;i<3;i++){float k=float(i); vec2 g=uv*(3.6+2.4*k); g.y+=uT*(1.05+.35*k); g.x+=k*3.7+.35*sin(uT*.7+g.y*.6+k); vec2 id=floor(g); float a=hash(id+k*17.);
-      vec2 o=fract(g)-.5-.55*(vec2(a,hash(id+31.))-.5); s+=step(.35,a)*smoothstep(.115-.018*k,.02,length(o))*(.95-.2*k);}
-    c=mix(c,vec3(1.05),min(s,1.)*uSnow*.85);
-  }
   return vec4(c,1.);
-#endif
 }
 void main(){
-  gSun=normalize(uStill>.5?vec3(-.45,.85,.70):vec3(-.38,.72,.62)); pose();
+  gSun=normalize(vec3(-.38,.72,.62)); pose();
   vec4 r=render((gl_FragCoord.xy-.5*uRes)*2./uRes.y);
   r.rgb=(r.rgb*(2.51*r.rgb+.03))/(r.rgb*(2.43*r.rgb+.59)+.14); r.rgb=pow(clamp(r.rgb,0.,1.),vec3(1./1.35));
   gl_FragColor=vec4(r.rgb*r.a,r.a);
@@ -302,20 +215,18 @@ class ShizuScene {
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     this.canvas = canvas;
     this.gl = gl;
-    this.programs = {};
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
   }
 
   /** Programı derler. Sürücü destekliyorsa derleme arka planda sürer, sonucu beklerken iş parçacığı kilitlenmez. */
-  prepare(kind) {
-    kind = Number(kind);
-    return this.programs[kind] ||= this.compile(kind);
+  prepare() {
+    return this.program ||= this.compile();
   }
 
-  async compile(kind) {
+  async compile() {
     const { gl } = this, program = gl.createProgram(), shaders = [];
     const parallel = gl.getExtension("KHR_parallel_shader_compile");
-    for (const [type, source] of [[gl.VERTEX_SHADER, SHIZU_VERTEX], [gl.FRAGMENT_SHADER, `#define STILL ${kind}\n` + SHIZU_FRAGMENT]]) {
+    for (const [type, source] of [[gl.VERTEX_SHADER, SHIZU_VERTEX], [gl.FRAGMENT_SHADER, SHIZU_FRAGMENT]]) {
       const shader = gl.createShader(type);
       gl.shaderSource(shader, source);
       gl.compileShader(shader);
@@ -338,7 +249,7 @@ class ShizuScene {
    * Kareyi yatay şeritler halinde çizer; aralarda ekran kartı arayüze de zaman ayırabilir.
    */
   async render(width, height, options, strips = 1, measure = false) {
-    const { gl, canvas } = this, ready = await this.prepare(options.still ? 1 : 0);
+    const { gl, canvas } = this, ready = await this.prepare();
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
     if (gl.drawingBufferWidth !== width || gl.drawingBufferHeight !== height) throw new Error("Bu boyut çizilemiyor");
     const head = this.aim(ready, options), pixel = new Uint8Array(4);
@@ -357,7 +268,7 @@ class ShizuScene {
     return { head, spent };
   }
 
-  aim({ program, places }, { time = 0, progress = 0, leap = 0, day = false, closed = 0, smile = 0, cup = [.36, .29, .9], hat = 0, glasses = 0, wear = 0, beat = 0, depth = 0, warm = 0, snow = 0, fire = 0, rider = 0 }) {
+  aim({ program, places }, { time = 0, progress = 0, leap = 0, day = false, closed = 0, smile = 0, beat = 0, depth = 0, warm = 0 }) {
     const { gl, canvas } = this;
     const half = canvas.width / canvas.height * 1.42;
     // Sağda dalış için yer bırakılır.
@@ -365,8 +276,7 @@ class ShizuScene {
     gl.useProgram(program);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.uniform2f(places.uRes, canvas.width, canvas.height);
-    gl.uniform3fv(places.uCup, cup);
-    const values = { uT: time, uX: left + (right - left) * progress, uLeap: leap, uDay: +day, uWarm: warm, uSnow: snow, uFire: +fire, uRider: rider, uClosed: closed, uSmile: smile, uHat: hat, uGlasses: glasses, uWear: wear, uBeat: beat, uDepth: depth };
+    const values = { uT: time, uX: left + (right - left) * progress, uLeap: leap, uDay: +day, uWarm: warm, uClosed: closed, uSmile: smile, uBeat: beat, uDepth: depth };
     for (const [name, value] of Object.entries(values)) if (places[name]) gl.uniform1f(places[name], value);
     // Shizu'nun başının sahnedeki yatay yeri (0-1); yüzde yazısı bunu izler. Sıçrarken yüzünü kapatmasın.
     return .5 + (left + (right - left) * progress + .85) / (2 * half) - .3 * Math.min(1, leap / .4);

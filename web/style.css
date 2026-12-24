@@ -185,67 +185,10 @@ legend { padding: 0; margin-bottom: 10px; font: 600 13px/1.4 var(--mono); color:
 
 .quick { margin-top: 16px; }
 .quick small { display: block; }
-/* ana sayfadaki ince şerit */
-.strip { display: flex; align-items: center; gap: 14px; margin-top: 20px; padding: 10px 16px; color: var(--ink); text-decoration: none; }
-.strip:hover { border-color: var(--edge); }
-.strip-seal { flex: none; width: 96px; }
-.strip-seal img { display: block; margin: auto; }
-.strip-seal canvas { display: block; width: 96px; height: 62px; }
-.strip-text { flex: 1; min-width: 0; }
-.strip-text .note { display: block; font-size: 13px; line-height: 1.35; }
-.strip > svg { color: var(--muted); }
-
-/* Shizu sayfası */
-.shizu-page { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
-.shizu-card { display: grid; gap: 14px; justify-items: center; grid-row: span 2; }
-.shizu-card > .primary { width: 100%; min-height: 52px; }
-.shizu-level { width: 100%; }
-.shizu-level progress { height: 8px; }
-.pet { display: block; min-height: 0; padding: 0; border: 0; background: none; border-radius: 12px; }
-.pet canvas { display: block; width: 372px; max-width: 100%; height: auto; margin: -20px auto -14px; }
-.pet canvas[hidden] { display: none; }
-.pet img { display: block; margin: 20px auto; }
-.wardrobe { display: grid; gap: 8px; }
-.gear { display: grid; gap: 8px; }
-.gear-row { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 8px; }
-.gear-row > span { font-size: 14px; color: var(--muted); }
-.cups { display: flex; justify-content: space-between; max-width: 280px; }
-.cups button { width: 44px; min-height: 44px; padding: 0; border-radius: 50%; }
-.cups button::before { content: ""; width: 26px; height: 26px; border-radius: 50%; background: var(--cup); }
-.cups button[aria-checked=true] { border: 2px solid var(--ink); }
-.cups button:disabled { opacity: .3; }
-.pieces { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
-.pieces button { flex-direction: column; gap: 0; min-height: 46px; padding: 2px 6px; border-color: var(--edge); font-size: 14px; line-height: 1.3; }
-.pieces small { font-size: 12px; font-weight: 500; }
-.pieces button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.pieces button:disabled { opacity: 1; border-style: dashed; border-color: var(--line); color: var(--muted); }
-.shizu-tools { display: flex; flex-wrap: wrap; gap: 10px; }
-.shizu-tools button { flex: 1 1 auto; }
 .heart { min-width: 44px; padding: 0 10px; }
 .heart svg { width: 22px; height: 22px; }
 .heart[aria-pressed=true] { color: var(--bad); }
 .heart[aria-pressed=true] svg { fill: currentColor; }
-#year { width: min(480px, calc(100vw - 32px)); padding: 16px; }
-#year-pick { min-height: 44px; }
-#year-slides { position: relative; height: min(56vh, 430px); overflow: hidden; border-radius: 18px; background: linear-gradient(#1b1a3f, #4a43b8); color: #fff; }
-.slide { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; animation: slide .35s ease-out; }
-.slide[hidden] { display: none; }
-.slide p { margin: 0; color: #dedbff; }
-.slide .big { font-size: clamp(40px, 13vw, 68px); font-weight: 750; line-height: 1.1; color: #fff; }
-.slide .name { font-size: 24px; font-weight: 700; line-height: 1.3; color: #fff; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.slide canvas { width: 240px; height: 155px; }
-.slide ol { width: 100%; margin: 0; padding: 0; list-style: none; text-align: left; }
-.slide li { display: flex; gap: 12px; padding: 7px 0; }
-.slide li span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.months { display: flex; align-items: flex-end; gap: 6px; width: 100%; height: 150px; }
-.months i { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; font: 600 12px var(--mono); color: #dedbff; }
-.months b { display: block; min-height: 3px; margin-bottom: 6px; border-radius: 5px 5px 0 0; background: #b9b3ff; }
-.year-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
-.year-foot button { width: auto; margin: 0; min-width: 110px; }
-#year #year-next { margin: 0; width: auto; }
-#year-dots { white-space: nowrap; font: 600 14px var(--mono); color: var(--muted); }
-@keyframes slide { from { opacity: 0; transform: translateX(28px); } }
-@media (prefers-reduced-motion: reduce) { .slide { animation: none; } }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 16px; }
 .tiles label { position: relative; display: block; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 12px; font-weight: 600; cursor: pointer; }
 .tiles small { display: block; font-weight: 400; }
@@ -342,10 +285,6 @@ dialog .primary { width: 100%; margin-top: 20px; }
 .row { display: grid; grid-template-columns: 1fr minmax(0, 156px); align-items: center; gap: 12px; }
 .row > span { font-size: 14px; }
 .row select { min-height: 44px; }
-.row.wide { grid-column: 1 / -1; grid-template-columns: 1fr; gap: 8px; }
-.row.wide .save-row { margin: 0; gap: 8px 14px; }
-#effects { justify-self: start; }
-.pair { display: flex; gap: 10px; }
 #toasts { position: fixed; right: 24px; bottom: 24px; z-index: 9; display: grid; gap: 8px; width: min(340px, calc(100vw - 32px)); }
 .toast { padding: 14px 18px; border: 1px solid var(--accent); border-radius: 12px; background: var(--panel); box-shadow: 0 10px 28px rgb(0 0 0 / .3); overflow-wrap: anywhere; }
 .toast b { display: block; }
@@ -371,17 +310,9 @@ dialog .primary { width: 100%; margin-top: 20px; }
   .field { flex-wrap: wrap; }
   .field input { flex: 1 0 100%; }
   .field button { flex: 1; min-width: 0; min-height: 52px; }
-  .strip { margin-top: 16px; }
   .recent { margin-top: 20px; }
-  .shizu-page { grid-template-columns: 1fr; gap: 12px; }
-  .shizu-card { gap: 12px; padding: 14px 16px 16px; }
-  .pet canvas { width: 290px; margin: -24px auto -28px; }
-  .wardrobe { padding: 14px 16px; }
-  .shizu-tools { flex-wrap: nowrap; gap: 8px; }
-  .shizu-tools button { padding: 0 4px; font-size: 14px; }
   .about button { margin-left: -18px; }
   .job-info { font-family: inherit; }
-  #recent-jobs .job:nth-child(n+3) { display: none; } /* Shizu şeridi ilk ekranda kalsın */
   .theme-row { flex-wrap: wrap; gap: 8px; }
   .theme-row .segment { width: 100%; }
   .go, .group > summary { padding: 8px 16px; }
@@ -389,9 +320,6 @@ dialog .primary { width: 100%; margin-top: 20px; }
   .save-bar { bottom: calc(80px + env(safe-area-inset-bottom)); padding: 10px 16px; }
   #player { padding: 14px; }
   #player-options .rows { grid-template-columns: 1fr; }
-  #effects { justify-self: stretch; }
-  #effects label { padding: 0 4px; font-size: 14px; }
-  .pair button { flex: 1; padding: 0 6px; font-size: 14px; }
   #video { max-height: 58vh; }
   #filter label { padding: 0 4px; font-size: 14px; }
   .tiles { grid-template-columns: repeat(auto-fit, minmax(min(9em, 100%), 1fr)); }

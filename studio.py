@@ -1,6 +1,6 @@
 # Copyright (C) 2026 shizukaprotect
 # SPDX-License-Identifier: GPL-3.0-only
-"""Atölye: inen dosyadan WhatsApp durumu, zil sesi, GIF, küçük video ve MP3 yapar."""
+"""Atölye: inen dosyadan WhatsApp durumu, küçük video ve MP3 yapar."""
 from __future__ import annotations
 
 import os
@@ -12,18 +12,8 @@ from pathlib import Path
 
 TOOLS = {
     "status": "Durum videosu",
-    "ringtone": "Zil sesi",
-    "gif": "GIF",
     "small": "Küçük video",
     "audio": "MP3",
-    "effect": "Efektli ses",
-}
-# Oynatıcıdaki efektlerin dosyaya kaydedilen karşılıkları: ad, hız, ses süzgeci.
-EFFECTS = {
-    1: ("Yavaş", .85, "aecho=0.8:0.75:70|130|210:0.32|0.24|0.16"),
-    2: ("Hızlı", 1.25, ""),
-    3: ("8D", 1, "aformat=channel_layouts=stereo,apulsator=mode=sine:hz=0.1:amount=0.9,aecho=0.85:0.8:45:0.18"),
-    4: ("Bas", 1, "volume=0.7,bass=g=9:f=95"),
 }
 FLAGS = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 # Uzantısı video olan bir oynatma listesi FFmpeg'e başka yerel dosyaları okutabilir; yalnızca gerçek medya kapları açılır.
@@ -33,11 +23,6 @@ SAFE_INPUT = ["-format_whitelist", MEDIA_FORMATS, "-protocol_whitelist", "file"]
 SAFE_EXTRAS = ["-format_whitelist", MEDIA_FORMATS + ",ffmetadata,srt,ass,webvtt,ttml,image2,mjpeg,jpeg_pipe,png_pipe,webp_pipe", "-protocol_whitelist", "file"]
 MAX_PARTS = 20
 PLACING = threading.Lock()
-
-
-def effect_chain(value: int) -> list[str]:
-    _, speed, effect = EFFECTS[value]
-    return ["aresample=44100", *([f"asetrate={round(44100 * speed)}", "aresample=44100"] if speed != 1 else []), *([effect] if effect else []), "alimiter=limit=0.95"]
 
 
 class StudioError(Exception):
@@ -76,7 +61,7 @@ def check(tool: object, start: object, value: object) -> tuple[str, float, int]:
         raise StudioError("Bilinmeyen işlem.")
     if isinstance(start, bool) or not isinstance(start or 0, (int, float)) or not 0 <= (start or 0) < 1e6:
         raise StudioError("Başlangıç geçersiz.")
-    allowed = {"status": (30, 60, 90), "ringtone": (15, 30, 40), "gif": (3, 5, 8), "small": (8, 16, 25, 50), "audio": (0,), "effect": tuple(EFFECTS)}[tool]
+    allowed = {"status": (30, 60, 90), "small": (8, 16, 25, 50), "audio": (0,)}[tool]
     if value not in allowed:
         raise StudioError("Seçim geçersiz.")
     return tool, float(start or 0), value
@@ -85,9 +70,9 @@ def check(tool: object, start: object, value: object) -> tuple[str, float, int]:
 def make(ffmpeg: str, source: Path, folder: Path, work: Path, tool: str, start: float, value: int, progress, stopped) -> list[Path]:
     """İşlemi yapar ve oluşan dosyaları döndürür. Yarım dosyalar hedef klasöre hiç girmez."""
     info = probe(ffmpeg, source)
-    if tool in ("status", "gif", "small") and not info["video"]:
+    if tool in ("status", "small") and not info["video"]:
         raise StudioError("Bu dosyada görüntü yok.")
-    if tool in ("ringtone", "audio", "effect") and not info["audio"]:
+    if tool == "audio" and not info["audio"]:
         raise StudioError("Bu dosyada ses yok.")
     left = info["duration"] - start
     if left < .5:
@@ -128,26 +113,9 @@ def make(ffmpeg: str, source: Path, folder: Path, work: Path, tool: str, start: 
              "-segment_time_delta", "0.05",  # tam sınırdaki kare yuvarlama yüzünden kaçmasın
              "-reset_timestamps", "1", "-segment_format_options", "movflags=+faststart", str(work / "p%03d.mp4")], length)
         made, name, ending = sorted(work.glob("p*.mp4")), f"{stem} - Durum", ".mp4"
-    elif tool == "ringtone":
-        length = min(left, value)
-        fade = min(1.5, length / 4)
-        run(["-vn", "-map", "0:a:0", "-t", str(length), "-af", f"afade=t=in:d=0.3,afade=t=out:st={length - fade}:d={fade}",
-             "-c:a", "libmp3lame", "-b:a", "192k", str(work / "p.mp3")], length)
-        made, name, ending = [work / "p.mp3"], f"{stem} - Zil sesi", ".mp3"
-    elif tool == "gif":
-        length = min(left, value)
-        run(["-an", "-t", str(length), "-filter_complex",
-             "[0:v:0]fps=12,scale='min(420,iw)':-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4",
-             str(work / "p.gif")], length)
-        made, name, ending = [work / "p.gif"], stem, ".gif"
     elif tool == "audio":
         run(["-vn", "-map", "0:a:0", "-c:a", "libmp3lame", "-b:a", "192k", str(work / "p.mp3")], left)
         made, name, ending = [work / "p.mp3"], stem, ".mp3"
-    elif tool == "effect":
-        title, speed, effect = EFFECTS[value]
-        chain = effect_chain(value)
-        run(["-vn", "-map", "0:a:0", "-af", ",".join(chain), "-c:a", "libmp3lame", "-b:a", "192k", str(work / "p.mp3")], left / speed)
-        made, name, ending = [work / "p.mp3"], f"{stem} - {title}", ".mp3"
     else:
         target, result = value * 1024 * 1024, work / "p.mp4"
         sound = (96 if value > 8 else 64) * 1000 if info["audio"] else 0

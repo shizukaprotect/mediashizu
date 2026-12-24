@@ -2,14 +2,8 @@
  * SPDX-License-Identifier: GPL-3.0-only */
 package com.shizukaprotect.mediashizu;
 
-import java.io.OutputStream;
 import java.io.IOException;
-import java.io.FileOutputStream;
 import java.io.File;
-import android.util.Base64;
-import android.provider.MediaStore;
-import android.os.Environment;
-import android.content.ContentValues;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -48,7 +42,6 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 /** MediaShizu arayüzünü gösterir. */
@@ -359,39 +352,6 @@ public class MainActivity extends Activity implements EngineService.Listener {
                 else send.putExtra(Intent.EXTRA_STREAM, found.get(0));
                 open(Intent.createChooser(send, "Paylaş"));
             }));
-        }
-
-        /** Shizu kartını galeriye kaydedip paylaşım menüsünü açar. */
-        @JavascriptInterface
-        public void shareImage(String base64) {
-            String name = "Shizu-" + System.currentTimeMillis() + ".png";
-            try {
-                byte[] image = Base64.decode(base64, Base64.DEFAULT);
-                if (Build.VERSION.SDK_INT >= 29) {
-                    ContentValues values = new ContentValues();
-                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
-                    values.put(MediaStore.MediaColumns.MIME_TYPE, "image/png");
-                    values.put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/MediaShizu");
-                    Uri uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
-                    if (uri == null) throw new IOException("Galeri açılamadı");
-                    try (OutputStream out = getContentResolver().openOutputStream(uri)) {
-                        if (out == null) throw new IOException("Galeri açılamadı");
-                        out.write(image);
-                    }
-                    runOnUiThread(() -> open(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("image/png")
-                            .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Paylaş")));
-                } else {
-                    File folder = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "MediaShizu");
-                    if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("Klasör açılamadı");
-                    File file = new File(folder, name);
-                    try (OutputStream out = new FileOutputStream(file)) {
-                        out.write(image);
-                    }
-                    sharePaths(Collections.singletonList(file.getPath()));
-                }
-            } catch (IOException | IllegalArgumentException | SecurityException error) {
-                runOnUiThread(() -> Toast.makeText(MainActivity.this, "Kart paylaşılamadı.", Toast.LENGTH_LONG).show());
-            }
         }
 
         @JavascriptInterface

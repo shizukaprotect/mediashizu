@@ -376,26 +376,21 @@ class EngineTest(unittest.TestCase):
         job = self.wait("done")
         job["path"] = str(source)
         made = {}
-        for tool, start, value in (("status", 0, 30), ("ringtone", 10, 15), ("gif", 3, 3), ("small", 0, 8), ("audio", 0, 0), ("effect", 0, 1), ("effect", 0, 2), ("effect", 0, 3), ("effect", 0, 4)):
+        for tool, start, value in (("status", 0, 30), ("small", 0, 8), ("audio", 0, 0)):
             self.engine.make(job["id"], tool, start, value)
             result = self.wait("done", timeout=120)
             self.assertEqual(result["tool"], tool)
-            made[tool + str(value) if tool == "effect" else tool] = result
+            made[tool] = result
         length = lambda path: engine.studio.probe("ffmpeg", Path(path))["duration"]  # noqa: E731
         parts_made = made["status"]["files"]
         self.assertEqual([round(length(p)) for p in parts_made], [30, 30, 10])
         self.assertEqual([Path(p).name[-11:] for p in parts_made], ["Durum 1.mp4", "Durum 2.mp4", "Durum 3.mp4"])
-        self.assertAlmostEqual(length(made["ringtone"]["path"]), 15, delta=.2)
-        for value, seconds in ((1, 82.4), (2, 56), (3, 70), (4, 70)):  # yavaş uzar, hızlı kısalır
-            self.assertAlmostEqual(length(made[f"effect{value}"]["path"]), seconds, delta=.5)
         self.assertLessEqual(os.path.getsize(made["small"]["path"]), 8 * 1024 * 1024)
         self.assertGreater(os.path.getsize(made["small"]["path"]), 5 * 1024 * 1024)
-        self.assertTrue(Path(made["gif"]["path"]).read_bytes().startswith(b"GIF8"))
-        self.assertEqual(self.engine.stats["count"], 1)  # atölye işleri indirme sayılmaz
         self.engine.delete_file(made["status"]["id"])
         self.assertFalse(any(os.path.exists(p) for p in parts_made))
         self.assertTrue(source.exists())
-        for bad in (("x", 0, 1), ("gif", -1, 3), ("small", 0, 7), ("effect", 0, 5)):
+        for bad in (("x", 0, 1), ("small", -1, 8), ("small", 0, 7), ("gif", 0, 3)):
             with self.assertRaises(engine.UserError):
                 self.engine.make(job["id"], *bad)
         self.engine.make(job["id"], "audio", 0, 0)
@@ -416,24 +411,6 @@ class EngineTest(unittest.TestCase):
         self.engine.favorite(job["id"], False)
         self.engine.clear()
         self.assertNotIn(job["id"], self.engine.jobs)
-
-    def test_year_summary(self):
-        self.add()
-        job = self.wait("done")
-        for _ in range(3):
-            self.engine.listened(job["id"], 40)
-        year = self.engine.year()
-        self.assertEqual((year["count"], year["bytes"], year["seconds"], year["active"]), (1, len(DATA), 120, 1))
-        self.assertEqual((year["songs"][0]["title"], year["songs"][0]["seconds"], sum(year["months"])), (job["title"], 120, 1))
-        for bad in (0, -5, 61, True, "9", None):
-            with self.assertRaises(engine.UserError):
-                self.engine.listened(job["id"], bad)
-        self.assertEqual(engine.Engine().year()["seconds"], 120)
-        self.assertEqual(self.engine.year("1999")["count"], 0)
-        with mock.patch.object(engine, "MAX_SONGS", 2):
-            for number in range(4):
-                self.engine._note(seconds=number + 1, job=dict(job, url=f"http://a/{number}"))
-        self.assertEqual(len(next(iter(self.engine.diary.values()))["songs"]), 2)
 
     def test_old_dance_videos_survive_update(self):
         self.asleep()
@@ -552,21 +529,19 @@ class EngineTest(unittest.TestCase):
         self.add()
         job = self.wait("done")
         self.engine.favorite(job["id"], True)
-        self.engine.listened(job["id"], 30)
         time.sleep(.5)  # indirmenin son kaydı, aşağıda bozulan dosyanın üstüne yazmasın
         state = json.loads(self.engine.state_file.read_text())
         state["jobs"] += [{"id": "x"}, None, {"id": "eski", "url": self.base + "b.mp4", "status": "queued", "percent": None},
                           {"id": "biten", "url": self.base + "c.mp4", "status": "done", "size": "5"}]
-        state["diary"]["2020"] = None
+        state["diary"], state["stats"] = {"2020": None}, {"count": 1}  # 0.8.1 ve öncesinin kayıtları
         state["settings"]["parallel"] = "çok"
-        state["stats"] = {"count": 1}
         state["follows"] = [{"id": "f", "url": self.base, "seen": []}, {"id": "g"}]
         for file in (self.engine.state_file, self.engine.backup_file):
             file.write_text(json.dumps(state))
         again = engine.Engine()
         self.assertEqual(set(again.jobs), {job["id"], "eski", "biten"})
         self.assertTrue(again.jobs[job["id"]]["fav"])
-        self.assertEqual((again.year()["seconds"], again.settings["parallel"], list(again.follows)), (30, 2, ["f"]))
+        self.assertEqual((again.settings["parallel"], list(again.follows)), (2, ["f"]))
         self.assertEqual(json.loads((ROOT / "data" / "state.bozuk").read_text()), state)
         again.snapshot()
         self.engine = again
