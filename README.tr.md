@@ -235,7 +235,7 @@ kaynak kodunu da aynı lisansla sunmalıdır.
 
 **Maskot ve adlar.** Shizu karakteri, görselleri, "Shizu" ve "MediaShizu" adları © 2026 shizukaprotect, tüm hakları
 saklıdır. Kodun lisansı bunları başka bir ürünün kimliği olarak kullanma izni vermez: değiştirilmiş sürümler kendi
-adını ve kendi maskotunu kullanır. MediaShizu'yu değiştirmeden dağıtabilir, yaptığı video, kart ve sticker'ları
+adını ve kendi maskotunu kullanır. MediaShizu'yu değiştirmeden dağıtabilir, yaptığı kart ve sticker'ları
 paylaşabilirsin, bkz. [`web/LISANS-maskot.txt`](web/LISANS-maskot.txt).
 
 **Diğer parçalar.** DM Sans yazı tipi **SIL Open Font License** altındadır. MediaShizu,

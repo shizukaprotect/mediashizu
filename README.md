@@ -235,7 +235,7 @@ share its source under the same licence.
 
 **Mascot and names.** The Shizu character, its artwork and the names "Shizu" and "MediaShizu" are © 2026
 shizukaprotect, all rights reserved. The code licence does not allow using them as the identity of another product:
-modified versions need their own name and mascot. You may pass on unmodified MediaShizu and share the videos, cards
+modified versions need their own name and mascot. You may pass on unmodified MediaShizu and share the cards
 and stickers it makes, see [`web/LISANS-maskot.txt`](web/LISANS-maskot.txt).
 
 **Other parts.** DM Sans is under the **SIL Open Font License**. MediaShizu uses
