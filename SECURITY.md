@@ -20,7 +20,7 @@ Please do not open a public issue. Use **Security > Report a vulnerability** on 
 - Ev ağı engeli MediaShizu'nun kendi bağlantılarını kapsar. Vekil sunucu (proxy) kullanıyorsan adresleri o çözdüğü için uygulanamaz.
 - Tek dokunuşla indirme açıkken telefondaki başka bir uygulama "Paylaş" ile bağlantı gönderip indirme başlatabilir.
 - yt-dlp özeti aynı yayından gelir; yayıncının hesabı ele geçirilirse bunu yakalamaz.
-- `android/test.keystore` herkesin bildiği bir test anahtarıdır. Gizli anahtar eklenene kadar APK yayımlanmaz. Yayımlanınca APK'yı yalnızca bu deponun Releases sayfasından indir ve `SHA256SUMS` ile karşılaştır.
+- `android/test.keystore` herkesin bildiği bir test anahtarıdır. Yayımlanan APK'lar onunla değil, geliştiricinin gizli anahtarıyla imzalanır. Sertifikanın SHA-256 parmak izi: `cb85daaf1b4d9f6e183f00946d40aa3d9c6a24951bcf5e65c9f4a9dcd7150d11`. APK'yı yalnızca bu deponun Releases sayfasından indir ve `SHA256SUMS` ile karşılaştır.
 
 ## Kendi imza anahtarın
 

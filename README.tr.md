@@ -107,9 +107,12 @@ Biten bir indirmenin **⋯** menüsünden **Dönüştür**'ü seç:
 
 ### Android 7 veya üstü
 
-Hazır APK yakında [Sürümler](https://github.com/shizukaprotect/mediashizu/releases) sayfasında olacak. Uygulama,
-geliştiricinin gizli anahtarıyla imzalanmadan yayımlanmaz. Başka yerde "MediaShizu APK" görürsen kurma, bizden değildir.
-O zamana kadar telefonunda aşağıdaki Termux yolunu kullanabilir veya `android/` klasöründen kendin derleyebilirsin.
+1. Telefonunda [Sürümler](https://github.com/shizukaprotect/mediashizu/releases) sayfasını aç ve **`MediaShizu.apk`** dosyasını indir. Yalnızca eski 32 bit telefonlar için: `MediaShizu-eski-telefon.apk`.
+2. Dosyayı aç. Android, mağaza dışı uygulamalar için uyarır ve tarayıcına veya dosya yöneticine kurulum izni vermeni ister. Kurduktan sonra bu izni kapatabilirsin.
+3. MediaShizu'yu aç. İlk açılış daha uzun sürer, çünkü motor hazırlanıp güncellenir.
+
+APK, geliştiricinin gizli anahtarıyla imzalıdır. Yalnızca buradaki Sürümler sayfasından indir. İmza parmak izi
+[`SECURITY.md`](SECURITY.md) dosyasındadır.
 
 ### Windows, macOS ve Linux
 

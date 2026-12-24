@@ -107,9 +107,12 @@ Open the **⋯** menu of a finished download and choose **Dönüştür** (Conver
 
 ### Android 7 or newer
 
-A ready-made APK will soon be on the [Releases](https://github.com/shizukaprotect/mediashizu/releases) page. It is
-published only once it is signed with the developer's private key. Do not install a "MediaShizu APK" found elsewhere,
-it is not ours. Until then use Termux as described below, or build the app from the `android/` folder yourself.
+1. Open [Releases](https://github.com/shizukaprotect/mediashizu/releases) on your phone and download **`MediaShizu.apk`**. Only for old 32-bit phones: `MediaShizu-eski-telefon.apk`.
+2. Open the file. Android warns about apps from outside the store and asks you to allow your browser or file manager to install them. You can turn this permission off again afterwards.
+3. Open MediaShizu. The first start takes longer because the engine is unpacked and updated.
+
+The APK is signed with the developer's private key. Download it only from the Releases page here. The signing
+fingerprint is in [`SECURITY.md`](SECURITY.md).
 
 ### Windows, macOS and Linux
 
