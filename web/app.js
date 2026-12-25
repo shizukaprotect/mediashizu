@@ -448,6 +448,7 @@ function showResult(data) {
       const choice = chosen();
       const request = {
         ...selection(),
+        private: isPrivate(),
         video: formats.video?.value || null,
         audio: formats.audio?.value || null,
         group: isList && data.named !== false ? data.title : null,
@@ -532,6 +533,8 @@ function takeLinks(text) {
 
 // ---------- tek dokunuşla indirme ----------
 const quickRequest = () => presetRequest(defaultPreset() || { choice: remember("choice") || "1080" });
+/** Özel indirme anahtarı saklanmaz, sayfa yenilenince kapanır. */
+const isPrivate = () => $("private").checked && !state.remote;
 const quickName = () => defaultPreset()?.name || choiceName(quickRequest().choice);
 const choiceName = (choice) => AUDIO_NAMES[choice] || (choice === "best" ? t("quick.best") : choice + "p");
 function renderQuick() {
@@ -544,7 +547,7 @@ $("quick").onchange = () => { remember("quick", $("quick").checked ? "1" : "0");
 renderQuick();
 async function quickAdd(url) {
   try {
-    const { added } = await api("add", { items: [{ url, title: url, thumb: "" }], ...quickRequest() });
+    const { added } = await api("add", { items: [{ url, title: url, thumb: "" }], ...quickRequest(), private: isPrivate() });
     toast(t(added ? "quick.started" : "add.repeated"), quickName());
     await refreshState();
   } catch (error) {
@@ -598,6 +601,7 @@ function describe(job) {
   const details = job.status === "running" && !job.note && !job.tool
     ? [job.speed ? t("common.speed", { size: bytes(job.speed) }) : "", job.eta ? t("job.left", { time: clock(job.eta) }) : ""]
     : [job.status === "done" ? bytes(job.size) : "", job.files?.length > 1 ? t("job.parts", { n: job.files.length }) : ""];
+  if (job.private) details.push(t("private.mark"));
   return [text, quality, clip, ...details].filter(Boolean).join(" · ");
 }
 
@@ -893,8 +897,8 @@ async function removeDone(job) {
   await refreshState();
 }
 
-async function downloadAgain({ url, item, title, thumb, choice, clip, subtitle, tags, video, audio, sponsors, group }) {
-  await api("add", { items: [{ url, item, title, thumb }], choice, start: clip?.[0], end: clip?.[1], subtitle, tags, video, audio, sponsors, group, force: true });
+async function downloadAgain({ url, item, title, thumb, choice, clip, subtitle, tags, video, audio, sponsors, group, private: hidden }) {
+  await api("add", { items: [{ url, item, title, thumb }], choice, start: clip?.[0], end: clip?.[1], subtitle, tags, video, audio, sponsors, group, private: hidden, force: true });
   await refreshState();
 }
 
@@ -1022,7 +1026,7 @@ function announce(jobs) {
     const good = job.status === "done";
     const title = job.tool ? t(good ? "news.tool-done" : "news.tool-error", { label: fromServer(job.label) }) : t(good ? "news.done" : "news.error");
     toast(title, job.title);
-    if (canNotify && document.hidden && $("notify").checked) new Notification(title, { body: job.title, icon: "/icon-192.png" });
+    if (canNotify && document.hidden && $("notify").checked) new Notification(title, { body: job.private ? "" : job.title, icon: "/icon-192.png" });
   }
 }
 
@@ -1369,10 +1373,15 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) atte
 async function refreshState() {
   clearTimeout(timer);
   let active = 0;
+  const { private_done: finished } = state;
   const before = new Map(state.jobs.map((job) => [job.id, job.status]));
   try {
     state = await api("state");
     announce(state.jobs.filter((job) => ACTIVE.includes(before.get(job.id)) && !ACTIVE.includes(job.status)));
+    if (state.private_done > finished) { // liste artık bilmediği için ayrıca haber verilir
+      toast(t("private.done"), t("private.done-text"));
+      if (canNotify && document.hidden && $("notify").checked) new Notification(t("private.done"), { icon: "/icon-192.png" });
+    }
     document.querySelectorAll("[data-local]").forEach((node) => { node.hidden = state.remote; });
     document.querySelectorAll("[data-desktop]").forEach((node) => { node.hidden = Boolean(state.android); });
     document.querySelectorAll("[data-android]").forEach((node) => { node.hidden = !state.android; });

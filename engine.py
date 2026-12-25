@@ -394,6 +394,7 @@ class Engine:
         self.state_file = DATA_DIR / "state.json"
         self.cookie_file = DATA_DIR / "cookies.txt"
         self.backup_file = DATA_DIR / "state.bak"
+        self.private_done = 0  # açılıştan beri biten özel indirmeler; adları tutulmaz
         self.missing: tuple[float, set[str]] = (0, set())
         self.ffmpeg = find_ffmpeg()
         self.probe = has_probe(self.ffmpeg)
@@ -496,6 +497,11 @@ class Engine:
             except OSError as error:  # disk doluysa bile kuyruk işlemeye devam etmeli
                 print(f"Kayıt yazılamadı: {error}", file=sys.stderr)
 
+    def _save_twice(self) -> None:
+        """Yedek dosya bir önceki kaydı tutar; ikinci yazışta özel indirme oradan da çıkar."""
+        self._save()
+        self._save()
+
     def favorite(self, job_id: object, on: object) -> None:
         with self.lock:
             job = self._get(job_id)
@@ -529,6 +535,7 @@ class Engine:
                 "examples": name_examples(),
                 "ffmpeg": bool(self.ffmpeg),
                 "probe": self.probe,
+                "private_done": self.private_done,
                 "engine": yt_dlp.version.__version__,
             }
 
@@ -644,7 +651,7 @@ class Engine:
             ("Bağlantı sayısı", str(self.settings["connections"]), True),
         ]
         with self.lock:
-            failed = [j for j in self.jobs.values() if j["status"] == "error"][-3:]
+            failed = [j for j in self.jobs.values() if j["status"] == "error" and not j.get("private")][-3:]
             names = [name for j in failed for name in (j["title"], sanitize_filename(j["title"])) if len(name) > 2]
         # Adresler, site kimlikleri, dosya yolları ve başlıklar rapora yazılmaz.
         paths = [str(p) for p in (self.settings["folder"], DATA_DIR, Path.home())]
@@ -990,9 +997,11 @@ class Engine:
 
     def add(self, items: object, choice: object, start: object = None, end: object = None, subtitle: object = None,
             group: object = None, force: bool = False, public_only: bool = False, tags: object = None,
-            video: object = None, audio: object = None, sponsors: object = None) -> dict:
+            video: object = None, audio: object = None, sponsors: object = None, private: bool = False) -> dict:
         """tags ve sponsors verilmezse Ayarlar'daki seçim geçerlidir. video ve audio, sitenin biçim kimlikleridir."""
         clip = self._clip(start, end)
+        if private and public_only:  # dosyaya yalnızca listeden ulaşabildiği için telefonun işine yaramaz
+            raise UserError("Özel indirme yalnızca MediaShizu'nun çalıştığı cihazda kullanılabilir.")
         if (clip or subtitle) and not self.ffmpeg:
             raise UserError("Kesit ve altyazı için FFmpeg gerekiyor.")
         if clip and (not isinstance(items, list) or len(items) != 1):
@@ -1050,6 +1059,8 @@ class Engine:
                 "error": None,
                 "created": time.time(),
             }
+            if private:
+                job["private"] = True
             if public_only:
                 if is_private(job["url"]):
                     raise UserError(PRIVATE)
@@ -1075,7 +1086,7 @@ class Engine:
 
     @staticmethod
     def _same_key(job: dict) -> tuple:
-        return *Engine._content_key(job), job["choice"], str(job.get("clip"))
+        return *Engine._content_key(job), job["choice"], str(job.get("clip")), bool(job.get("private"))
 
     @staticmethod
     def _content_key(job: dict) -> tuple:
@@ -1283,6 +1294,9 @@ class Engine:
             with self.lock:
                 job.update(status="done", percent=100, path=path, size=os.path.getsize(path), error=None, detail=None)
                 job.pop("old", None)
+                if job.get("private"):
+                    self.jobs.pop(job["id"], None)
+                    self.private_done += 1
             self._drop_temp(job)
         except (DownloadCancelled, studio.Stopped):
             with self.lock:
@@ -1293,7 +1307,8 @@ class Engine:
                     job.update(status="paused" if job["id"] in self.cancelled else "queued")
                 else:
                     job.update(status="error", error=explain(error), detail=raw_text(error)[:2000])
-                    print(f"İndirme hatası: {raw_text(error)[:300]}", file=sys.stderr)
+                    if not job.get("private"):  # Windows'ta bu satırlar günlük dosyasına yazılır
+                        print(f"İndirme hatası: {raw_text(error)[:300]}", file=sys.stderr)
         finally:
             # Yarım parçalar durur; "Devam et" kaldığı yerden sürdürür.
             with self.lock:
@@ -1302,7 +1317,7 @@ class Engine:
                 job.update(speed=None, eta=None)
                 self.cancelled.discard(job["id"])
                 self.held.discard(job["id"])
-                self._save()
+                self._save_twice() if job.get("private") else self._save()
             self._pump()
 
     # ---------- atölye ----------
@@ -1421,7 +1436,7 @@ class Engine:
                 raise UserError("Önce indirmeyi duraklat.")
             del self.jobs[job["id"]]
             self._drop_temp(job)
-            self._save()
+            self._save_twice() if job.get("private") else self._save()
 
     def pause_all(self) -> None:
         with self.lock:
@@ -1462,8 +1477,9 @@ class Engine:
                 "active": len(active),
                 "percent": int(sum(j["percent"] for j in active) / len(active)) if active else 0,
                 "speed": sum(j["speed"] or 0 for j in active),
-                "title": active[0]["title"] if active else "",
-                "finished": {j["id"]: [j["status"], j["title"]] for j in self.jobs.values() if j["status"] in ("done", "error")},
+                "title": ("MediaShizu" if active[0].get("private") else active[0]["title"]) if active else "",
+                "finished": {j["id"]: [j["status"], "" if j.get("private") else j["title"]] for j in self.jobs.values() if j["status"] in ("done", "error")}
+                | {f"private-{number}": ["done", ""] for number in range(self.private_done)},
             }
 
     def clear(self) -> None:

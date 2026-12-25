@@ -164,7 +164,10 @@ class ServerTest(unittest.TestCase):
         self.addCleanup(self.share.stop)
         port, token = self.share.port, self.share.token
         self.assertTrue(handler.remote)
+        hidden = self.finished("ozel-indirme.mp4")
+        hidden.update(private=True, status="error")
         text = self.ask("/api/state", port=port, key=token)[1].decode()
+        self.assertNotIn("ozel-indirme", text)
         self.assertNotIn(str(ROOT), text)
         self.assertNotIn(str(engine.DATA_DIR), text)
         self.assertEqual(self.ask("/api/file?id=" + job["id"], port=port, key=token)[0].status, 200)

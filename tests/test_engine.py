@@ -866,6 +866,56 @@ class EngineTest(unittest.TestCase):
         self.assertAlmostEqual(engine.studio.probe("ffmpeg", folder / "b.mp4")["duration"], 6, delta=.3)
         self.assertNotEqual(join("l.m3u8"), 0)
 
+    # ---------- özel indirme ----------
+    def test_private_download_leaves_no_entry(self):
+        go = threading.Event()
+
+        def fake(job, options, check):
+            go.wait(10)
+            return self.INFO | {"requested_downloads": [{"filepath": str(self.ready(job))}]}
+
+        self.engine.update_settings({"names": "date-title", "folders": "site"})
+        with mock.patch.object(self.engine, "_download", fake), mock.patch.object(self.engine, "_save_twice", wraps=self.engine._save_twice) as saved:
+            self.add("gizli-ad.mp4", private=True)
+            job = next(iter(self.engine.jobs.values()))
+            self.assertEqual(self.engine.summary()["title"], "MediaShizu")
+            self.assertIn("gizli-ad", self.engine.state_file.read_text())  # yarım kalırsa sürebilmeli
+            go.set()
+            self.later(lambda: saved.called and not self.engine.jobs)
+            time.sleep(.2)
+        self.assertEqual(Path(job["path"]), ROOT / "indirilen/example.com/2026-03-15 - Başlık (1080p) [abc].mp4")
+        self.assertEqual(Path(job["path"]).read_text(), job["id"])
+        self.assertFalse((engine.DATA_DIR / "temp" / job["id"]).exists())
+        for file in (self.engine.state_file, self.engine.backup_file):  # yedekte de adı kalmaz
+            self.assertNotIn("gizli-ad", file.read_text())
+        self.assertEqual((self.engine.snapshot()["jobs"], self.engine.snapshot()["private_done"]), ([], 1))
+        self.assertEqual(list(self.engine.summary()["finished"].values()), [["done", ""]])
+
+    def test_failed_private_download_stays_out_of_the_report(self):
+        error = io.StringIO()
+        with mock.patch.object(engine.sys, "stderr", error):
+            self.add("yok-gizli.mp4", private=True)
+            job = self.wait("error")
+            self.later(lambda: "error" in self.engine.state_file.read_text())
+        self.assertNotIn("gizli", error.getvalue())
+        self.assertEqual(self.engine.diagnostics()["errors"], [])
+        self.assertEqual(list(self.engine.summary()["finished"].values()), [["error", ""]])
+        self.engine.remove(job["id"])
+        for file in (self.engine.state_file, self.engine.backup_file):
+            self.assertNotIn("gizli", file.read_text())
+
+    def test_private_download_does_not_touch_the_listed_one(self):
+        self.asleep()
+        self.add("1.mp4")
+        listed = next(iter(self.engine.jobs.values()))
+        path = self.place(listed)
+        self.engine.favorite(listed["id"], True)
+        self.assertEqual(self.add("1.mp4", private=True)["added"], 1)
+        self.assertEqual(self.place(list(self.engine.jobs.values())[-1]), path)
+        self.assertTrue(self.engine.jobs[listed["id"]]["fav"])
+        with self.assertRaises(engine.UserError):
+            self.add("2.mp4", private=True, public_only=True)
+
     # ---------- dosya adları ----------
     INFO = {"uploader": "Örnek / Kanal: \"1\"", "upload_date": "20260315", "webpage_url": "https://www.example.com:8080/izle?v=1"}
 
