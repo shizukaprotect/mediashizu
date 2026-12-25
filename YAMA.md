@@ -8,6 +8,8 @@
 
 ### Altyazı
 
+- Listelerde, takip edilen listelerde, ön ayarlarda ve tek dokunuşla indirmede seçilen dil videoda bölgesel adla duruyorsa da eklenir: İngilizce seçiliyken "en" yoksa "en-US" veya "en-GB" altyazısı alınır. Yine tek bir altyazı iner, otomatik altyazılar kullanılmaz.
+
 ### Dil
 
 ## 1.0.0

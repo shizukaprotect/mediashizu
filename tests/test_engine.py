@@ -744,6 +744,39 @@ class EngineTest(unittest.TestCase):
         del jobs[0]["tags"]  # eski kayıt
         self.assertEqual(self.engine._job_options(jobs[0], ROOT / "is")["postprocessors"], [])
 
+    # ---------- altyazı dili ----------
+    def test_closest_subtitle_is_chosen(self):
+        for wanted, offered, best in (
+                ("en", ["en-GB", "en", "en-US"], "en"), ("en", ["en-AU", "en-GB", "en-US"], "en-US"), ("en", ["en-AU", "en-GB"], "en-GB"), ("en", ["tr", "en_us"], "en_us"),
+                ("en", ["en-nP7x2PuUl7o", "en-IE"], "en-IE"), ("en", ["en-nP7x2PuUl7o"], "en-nP7x2PuUl7o"), ("en", ["EN", "en-US"], "EN"),
+                ("pt", ["pt-PT", "pt-BR"], "pt-BR"), ("es", ["es-419", "es-ES"], "es-ES"), ("es", ["es-419"], "es-419"), ("zh", ["zh-Hant", "zh-Hans"], "zh-Hans"),
+                ("en-GB", ["en", "en-US"], None), ("en", ["eng", "tr", "fr"], None), ("en", ["en-../../x", "en-US/..", None], None), ("tr", [], None)):
+            for codes in (offered, offered[::-1]):  # sitenin sırası sonucu değiştirmez
+                self.assertEqual(engine.closest_subtitle(wanted, codes), best, (wanted, codes))
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg yok")
+    def test_regional_subtitle_is_added_when_exact_is_missing(self):
+        """Gerçek yt-dlp ve FFmpeg ile: dosyaya tek bir altyazı girer, otomatik olanlar hiç alınmaz."""
+        source = ROOT / "altyazisiz.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=d=3:s=160x90", str(source)], check=True)
+        Site.data = source.read_bytes()
+        self.engine.ffmpeg = shutil.which("ffmpeg")
+        texts = lambda codes: {code: [{"ext": "vtt", "data": f"WEBVTT\n\n00:00.000 --> 00:02.000\nyazi {code}\n"}] for code in codes}  # noqa: E731
+
+        def video(_, url):
+            return {"id": "x", "title": "Deneme", "url": self.base + "a.mp4", "ext": "mp4", "subtitles": texts(url.rsplit("/", 1)[1].split("+")), "automatic_captions": texts(["en", "en-orig"])}
+        with mock.patch("yt_dlp.extractor.generic.GenericIE._real_extract", video):
+            for codes, best in (("en+en-GB", ["en"]), ("de+en-GB+en-US", ["en-US"]), ("de", [])):
+                for looked_up in (False, True):  # tek dokunuşla ve "Getir" ile çözülmüş bağlantıda aynı sonuç
+                    if looked_up:
+                        self.engine.analyze(self.base + codes)
+                    self.engine.add([{"url": self.base + codes, "title": "Deneme"}], "best", subtitle="en", force=True)
+                    job = self.wait("done", "error")
+                    self.assertEqual((job["status"], job["error"]), ("done", None))
+                    found = subprocess.run(["ffmpeg", "-v", "error", "-i", job["path"], "-map", "0:s?", "-f", "srt", "-"], capture_output=True, text=True).stdout
+                    self.assertEqual(re.findall(r"yazi (\S+)", found), best, codes)
+                    self.assertEqual(subprocess.run(["ffmpeg", "-i", job["path"]], capture_output=True, text=True).stderr.count(" Subtitle: "), len(best))
+
     # ---------- biçim seçimi ----------
     FORMATS = [
         {"format_id": "sb0", "vcodec": "none", "acodec": "none"},
