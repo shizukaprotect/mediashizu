@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import yt_dlp
 from yt_dlp.cookies import YoutubeDLCookieJar
+from yt_dlp.postprocessor import PostProcessor
 from yt_dlp.utils import DownloadCancelled, DownloadError, download_range_func, sanitize_filename
 
 import parts
@@ -35,6 +36,8 @@ IS_TERMUX = "com.termux" in os.environ.get("PREFIX", "")
 # Android uygulaması bu değişkenleri verir (android/ klasörü).
 IS_ANDROID = bool(os.environ.get("MEDIASHIZU_ANDROID"))
 SUBTITLE_CODE = re.compile(r"(?!live_chat)[A-Za-z0-9][\w-]{0,40}")
+# "en" istenip yalnızca bölgesel altyazılar bulunduğunda öne geçen bölge veya yazı; diğer dillerde dille aynı adlı bölge (de-DE) öndedir.
+MAIN_REGION = {"en": ("us", "gb"), "pt": ("br", "pt"), "zh": ("hans", "cn")}
 MAX_PLAYLIST = 300
 MAX_URL = 8000
 PRIVATE = "Bağlı telefondan ev ağındaki adresler açılamaz."
@@ -204,6 +207,39 @@ def list_formats(formats: list[dict], duration: object) -> dict:
     video.sort(key=lambda row: (row["side"], row["fps"], row["rate"]), reverse=True)
     audio.sort(key=lambda row: row["rate"], reverse=True)
     return {"video": video[:MAX_FORMATS], "audio": audio[:MAX_FORMATS]}
+
+
+def closest_subtitle(wanted: str, codes: list) -> str | None:
+    """İstenen dilin sitedeki en uygun altyazısı: birebir aynısı, yoksa o dilin bir bölgesi ("en" için "en-GB")."""
+    codes = sorted(code for code in codes if isinstance(code, str) and SUBTITLE_CODE.fullmatch(code))
+    parts_of = lambda code: code.lower().replace("_", "-").split("-")  # noqa: E731
+    start = parts_of(wanted)
+    main = MAIN_REGION.get(wanted.lower(), (wanted.lower(),))
+
+    def rank(code: str) -> tuple:
+        rest = parts_of(code)[len(start):]
+        if not rest:
+            return (0,) if code == wanted else (1,)
+        if rest[0] in main:
+            return 2, main.index(rest[0]), len(rest)
+        # Ülke (gb, 419) ve yazı (hant) kodları, sitenin elle ad verdiği altyazılardan ("en-nP7x2PuUl7o") öndedir.
+        return 3 if re.fullmatch(r"[a-z]{2}|[a-z]{4}|[0-9]{3}", rest[0]) else 4, len(rest)
+    return min((code for code in codes if parts_of(code)[:len(start)] == start), key=rank, default=None)
+
+
+class SubtitleVariantPP(PostProcessor):
+    """İstenen altyazı kodu videoda yoksa aynı dilin bölgesel altyazısını seçer. Otomatik altyazılar kullanılmaz."""
+
+    def __init__(self, wanted: str) -> None:
+        super().__init__()
+        self.wanted = wanted
+
+    def run(self, info: dict) -> tuple[list, dict]:
+        offered = {code: formats for code, formats in (info.get("subtitles") or {}).items() if formats}
+        code = None if info.get("requested_subtitles") else closest_subtitle(self.wanted, list(offered))
+        if code:
+            info["requested_subtitles"] = {code: dict(offered[code][-1])}  # yt-dlp de sonuncuyu, en iyisini alır
+        return [], info
 
 
 def safe_name(text: object, most: int = 200) -> str:
@@ -1270,7 +1306,7 @@ class Engine:
 
         def on_post(event: dict) -> None:
             check()
-            if event["status"] == "started" and event.get("postprocessor") not in ("ThumbnailsConvertor", "SponsorBlock"):
+            if event["status"] == "started" and event.get("postprocessor") not in ("ThumbnailsConvertor", "SponsorBlock", "SubtitleVariant"):
                 with self.lock:
                     job.update(status="processing", speed=None, eta=None)
 
@@ -1381,6 +1417,8 @@ class Engine:
                     # yt-dlp kapanırken bu belleğe yazar; her deneme temiz kopyayla başlar.
                     options["cookiefile"] = io.StringIO(self.cookie_file.read_text("utf-8")) if self.cookie_file.exists() else None
                 with public_network(bool(job.get("public"))), yt_dlp.YoutubeDL(options) as ydl:
+                    if options.get("writesubtitles"):
+                        ydl.add_post_processor(SubtitleVariantPP(job["subtitle"]), when="pre_process")
                     if known := self._take_known(job):
                         try:
                             return ydl.process_ie_result(known, download=True)
