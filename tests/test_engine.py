@@ -692,6 +692,339 @@ class EngineTest(unittest.TestCase):
             first.stdout.close()
         self.assertEqual(subprocess.run(second, capture_output=True, text=True).stdout.strip(), "True")
 
+    # ---------- ön ayarlar ----------
+    def test_presets_are_checked_and_kept(self):
+        self.engine.save_preset({"name": "  Müzik\n arşivi ", "choice": "mp3-320", "subtitle": "tr", "tags": True, "default": True, "exec": "rm"})
+        self.engine.save_preset({"name": "Dizi", "choice": "720", "subtitle": "en-GB", "default": True})
+        music, series = self.engine.snapshot()["presets"]
+        self.assertEqual(music, {"id": music["id"], "name": "Müzik arşivi", "choice": "mp3-320", "subtitle": "", "tags": True, "sponsors": False, "default": False})
+        self.assertEqual((series["subtitle"], series["tags"], series["default"]), ("en-GB", False, True))
+        for bad in ({"name": ""}, {"name": "x", "choice": "bv*+ba --exec x"}, {"name": "x", "choice": None}, {"name": "x", "choice": "720", "subtitle": "all,-x"},
+                    {"name": "x", "choice": "best", "id": "yok"}, {"name": "MÜZİK ARŞİVİ".replace("İ", "i"), "choice": "best"}):
+            with self.assertRaises(engine.UserError, msg=bad):
+                self.engine.save_preset(bad)
+        self.engine.save_preset(series | {"name": "Dizi", "choice": "1080"})
+        again = engine.Engine()
+        self.assertEqual([p["choice"] for p in again.snapshot()["presets"]], ["mp3-320", "1080"])
+        again.remove_preset(music["id"])
+        with self.assertRaises(engine.UserError):
+            again.remove_preset(music["id"])
+        with mock.patch.object(engine, "MAX_PRESETS", 1), self.assertRaises(engine.UserError):
+            again.save_preset({"name": "Bir daha", "choice": "best"})
+
+    def test_damaged_presets_do_not_lose_the_rest(self):
+        self.asleep()
+        self.add()
+        self.engine.save_preset({"name": "Bir", "choice": "best", "default": True})
+        state = json.loads(self.engine.state_file.read_text())
+        good = state["presets"][0]
+        state["presets"] += [None, {"id": "a", "name": "x", "choice": "--exec"}, {"name": "kimliksiz", "choice": "best"}, good | {"id": "b", "name": "İki"}]
+        self.engine.state_file.write_text(json.dumps(state))
+        again = engine.Engine()
+        self.assertEqual([(p["name"], p["default"]) for p in again.presets.values()], [("Bir", True), ("İki", False)])
+        self.assertEqual(len(again.jobs), 1)
+        del state["presets"]  # 0.9.0 ve öncesinin kaydı
+        self.engine.state_file.write_text(json.dumps(state))
+        again = engine.Engine()
+        self.assertEqual((again.presets, len(again.jobs)), ({}, 1))
+
+    def test_choices_belong_to_the_download(self):
+        self.asleep()
+        self.engine.settings["tags"], self.engine.ffmpeg = True, "ffmpeg"
+        self.add("1.mp4")
+        self.add("2.mp4", tags=False)
+        self.engine.add([{"url": self.base + n} for n in ("3.mp4", "4.mp4")], "720", subtitle="tr")  # listede de geçerli
+        with self.assertRaises(engine.UserError):
+            self.engine.add([{"url": self.base + n} for n in ("5.mp4", "6.mp4")], "720", start=5)
+        jobs = list(self.engine.jobs.values())
+        keys = [[p["key"] for p in self.engine._job_options(job, ROOT / "is")["postprocessors"]] for job in jobs]
+        self.assertEqual(keys, [["FFmpegMetadata"], [], *[["FFmpegMetadata", "FFmpegEmbedSubtitle"]] * 2])
+        self.engine.settings["tags"] = False  # seçim yapılmamış indirme Ayarlar'a uyar
+        self.assertEqual(self.engine._job_options(jobs[0], ROOT / "is")["postprocessors"], [])
+        del jobs[0]["tags"]  # eski kayıt
+        self.assertEqual(self.engine._job_options(jobs[0], ROOT / "is")["postprocessors"], [])
+
+    # ---------- biçim seçimi ----------
+    FORMATS = [
+        {"format_id": "sb0", "vcodec": "none", "acodec": "none"},
+        {"format_id": "140", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 128, "ext": "m4a", "filesize": 1000, "language": "tr"},
+        {"format_id": "251", "vcodec": "none", "acodec": "opus", "tbr": 160, "ext": "webm"},
+        {"format_id": "22", "vcodec": "avc1.64001F", "acodec": "mp4a.40.2", "width": 720, "height": 1280, "fps": 30, "ext": "mp4", "filesize_approx": 5000.7},
+        {"format_id": "701-hdr", "vcodec": "av01.0.13M", "acodec": "none", "width": 3840, "height": 2160, "fps": 59.94, "ext": "mp4", "dynamic_range": "HDR10"},
+        {"format_id": "x'] or b[", "vcodec": "avc1", "acodec": "none", "height": 480},
+        {"format_id": "drm", "vcodec": "avc1", "acodec": "none", "height": 480, "has_drm": True},
+        {"format_id": "0", "ext": "mp4"},
+    ]
+
+    def test_offered_formats_are_described(self):
+        found = engine.list_formats(self.FORMATS, 10)
+        self.assertEqual([row["id"] for row in found["video"]], ["701-hdr", "22", "0"])
+        self.assertEqual([row["id"] for row in found["audio"]], ["251", "140"])
+        hdr, both, plain = found["video"]
+        self.assertEqual((hdr["side"], hdr["fps"], hdr["codec"], hdr["hdr"], hdr["sound"], hdr["size"]), (2160, 60, "AV1", True, False, 0))
+        self.assertEqual((both["side"], both["codec"], both["sound"], both["size"]), (720, "H.264", True, 5000))
+        self.assertEqual((plain["codec"], plain["sound"]), ("", True))
+        self.assertEqual((found["audio"][0]["size"], found["audio"][1]["language"]), (200_000, "tr"))  # hızdan hesaplanan boyut
+        info = {"title": "x", "duration": 10, "formats": self.FORMATS}
+        self.engine.ffmpeg = "ffmpeg"
+        self.assertEqual(self.engine._describe_single(self.base, info, False)["formats"], found)
+        self.engine.ffmpeg = None
+        self.assertIsNone(self.engine._describe_single(self.base, info, False)["formats"])
+
+    def test_exact_format_reaches_the_downloader(self):
+        self.asleep()
+        self.engine.ffmpeg = "ffmpeg"
+        item = [{"url": self.base + "a.mp4"}]
+        wanted = {("1080", "137", "140"): "bv*[format_id='137']+ba[format_id='140']", ("1080", "137", None): "bv*[format_id='137']+ba/bv*[format_id='137']",
+                  ("1080", None, "140"): "bv+ba[format_id='140']", ("m4a", "137", "251"): "ba[format_id='251']", ("m4a", None, None): "ba[ext=m4a]/ba/b",
+                  ("1080", None, None): "bv*+ba/b"}
+        for (choice, video, audio), selector in wanted.items():
+            self.assertEqual(self.engine.add(item, choice, video=video, audio=audio)["added"], 1)  # farklı seçim aynı indirme sayılmaz
+            self.assertEqual(self.engine._job_options(list(self.engine.jobs.values())[-1], ROOT / "is")["format"], selector)
+        for bad in ("137+140", "a']/b[", "best/worst", "x y", 137, ["137"], "a" * 81, "ı"):
+            for kind in ("video", "audio"):
+                with self.assertRaises(engine.UserError, msg=bad):
+                    self.engine.add(item, "1080", **{kind: bad})
+        with self.assertRaises(engine.UserError):
+            self.engine.add(item + [{"url": self.base + "b.mp4"}], "1080", video="137")
+        self.engine.ffmpeg = None
+        with self.assertRaises(engine.UserError):
+            self.engine.add(item, "1080", video="22")
+
+    def test_formats_of_one_video_stay_side_by_side(self):
+        self.asleep()
+        self.engine.ffmpeg = "ffmpeg"
+        paths = []
+        for video in ("137", "303", "137"):
+            self.engine.add([{"url": self.base + "a.mp4"}], "1080", video=video, force=True)
+            paths.append(self.place(list(self.engine.jobs.values())[-1]))
+        self.assertNotEqual(paths[0], paths[1])
+        self.assertEqual(paths[0], paths[2])
+
+    # ---------- sponsor bölümleri ----------
+    def steps(self, job):
+        return [step["key"] for step in self.engine._job_options(job, ROOT / "is")["postprocessors"]]
+
+    def test_sponsors_are_skipped_only_when_asked(self):
+        self.asleep()
+        self.engine.settings["tags"], self.engine.ffmpeg, self.engine.probe = True, "ffmpeg", True
+        item = [{"url": self.base + "a.mp4"}]
+        last = lambda: list(self.engine.jobs.values())[-1]  # noqa: E731
+        self.engine.add(item, "720", subtitle="tr")
+        self.assertEqual(self.steps(last()), ["FFmpegMetadata", "FFmpegEmbedSubtitle"])  # kapalıyken hiçbir adım değişmez
+        self.engine.add(item, "720", subtitle="tr", sponsors=True)
+        self.assertEqual(self.steps(last()), ["SponsorBlock", "FFmpegEmbedSubtitle", "ModifyChapters", "FFmpegMetadata"])
+        first, *_, cut, _ = self.engine._job_options(last(), ROOT / "is")["postprocessors"]
+        self.assertEqual(first, {"key": "SponsorBlock", "categories": ["sponsor"], "when": "after_filter"})
+        self.assertEqual(cut, {"key": "ModifyChapters", "remove_sponsor_segments": ["sponsor"]})
+        self.engine.update_settings({"sponsors": True})
+        self.engine.add(item, "mp3-320")
+        self.assertEqual(self.steps(last()), ["SponsorBlock", "FFmpegExtractAudio", "ModifyChapters", "FFmpegThumbnailsConvertor", "FFmpegMetadata", "EmbedThumbnail"])
+        self.engine.add(item, "720", start=5)
+        self.assertNotIn("SponsorBlock", self.steps(last()))
+        self.engine.add(item, "720", sponsors=False)
+        self.assertNotIn("ModifyChapters", self.steps(last()))
+        self.assertIn("Sponsor bölümleri", engine.explain(engine.DownloadError("SponsorBlock: connection timed out")))
+
+    def test_sponsors_need_probe_and_the_owner(self):
+        self.asleep()
+        self.assertFalse(self.engine.settings["sponsors"])
+        self.engine.ffmpeg, self.engine.probe = "ffmpeg", False
+        item = [{"url": "https://example.com/a.mp4"}]
+        for run in (lambda: self.engine.update_settings({"sponsors": True}), lambda: self.engine.add(item, "720", sponsors=True),
+                    lambda: self.engine.save_preset({"name": "x", "choice": "720", "sponsors": True})):
+            with self.assertRaisesRegex(engine.UserError, "ffprobe"):
+                run()
+        self.engine.probe = True
+        with mock.patch.object(engine, "is_private", return_value=False):
+            with self.assertRaises(engine.UserError):  # telefon, sahibinin açmadığı bir hizmete bağlatamaz
+                self.engine.add(item, "720", sponsors=True, public_only=True)
+            self.engine.save_preset({"name": "x", "choice": "720", "sponsors": True})
+            self.assertEqual(self.engine.add(item, "720", sponsors=True, public_only=True)["added"], 1)
+        folder = ROOT / "arac"
+        folder.mkdir(exist_ok=True)
+        for name in ("libffmpeg.so", "libffprobe.so"):
+            self.assertFalse(engine.has_probe(str(folder / "libffmpeg.so")))
+            (folder / name).write_bytes(b"")
+        self.assertTrue(engine.has_probe(str(folder / "libffmpeg.so")))
+        self.assertFalse(engine.has_probe(None))
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg yok")
+    def test_joining_works_but_lists_stay_closed(self):
+        """yt-dlp'nin kesme adımındaki komut: birleştirme dosyası açılır, internet listesi yine açılmaz."""
+        folder = ROOT / "kes"
+        folder.mkdir(exist_ok=True)
+        source = folder / "a.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=d=9:s=320x180", "-g", "25", str(source)], check=True)
+        (folder / "l.m3u8").write_text(f"#EXTM3U\n#EXT-X-TARGETDURATION:9\n#EXTINF:9,\n{source}\n#EXT-X-ENDLIST\n")
+
+        def join(name):
+            (folder / "x.concat").write_text(f"ffconcat version 1.0\nfile 'file:{folder / name}'\noutpoint 3\nfile 'file:{folder / name}'\ninpoint 6\n")
+            return subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", *engine.studio.SAFE_JOIN, "-i", str(folder / "x.concat"),
+                                   "-c", "copy", str(folder / "b.mp4")], capture_output=True).returncode
+        self.assertEqual(join("a.mp4"), 0)
+        self.assertAlmostEqual(engine.studio.probe("ffmpeg", folder / "b.mp4")["duration"], 6, delta=.3)
+        self.assertNotEqual(join("l.m3u8"), 0)
+
+    # ---------- özel indirme ----------
+    def test_private_download_leaves_no_entry(self):
+        go = threading.Event()
+
+        def fake(job, options, check):
+            go.wait(10)
+            return self.INFO | {"requested_downloads": [{"filepath": str(self.ready(job))}]}
+
+        self.engine.update_settings({"names": "date-title", "folders": "site"})
+        with mock.patch.object(self.engine, "_download", fake), mock.patch.object(self.engine, "_save_twice", wraps=self.engine._save_twice) as saved:
+            self.add("gizli-ad.mp4", private=True)
+            job = next(iter(self.engine.jobs.values()))
+            self.assertEqual(self.engine.summary()["title"], "MediaShizu")
+            self.assertIn("gizli-ad", self.engine.state_file.read_text())  # yarım kalırsa sürebilmeli
+            go.set()
+            self.later(lambda: saved.called and not self.engine.jobs)
+            time.sleep(.2)
+        self.assertEqual(Path(job["path"]), ROOT / "indirilen/example.com/2026-03-15 - Başlık (1080p) [abc].mp4")
+        self.assertEqual(Path(job["path"]).read_text(), job["id"])
+        self.assertFalse((engine.DATA_DIR / "temp" / job["id"]).exists())
+        for file in (self.engine.state_file, self.engine.backup_file):  # yedekte de adı kalmaz
+            self.assertNotIn("gizli-ad", file.read_text())
+        self.assertEqual((self.engine.snapshot()["jobs"], self.engine.snapshot()["private_done"]), ([], 1))
+        self.assertEqual(list(self.engine.summary()["finished"].values()), [["done", ""]])
+
+    def test_failed_private_download_stays_out_of_the_report(self):
+        error = io.StringIO()
+        with mock.patch.object(engine.sys, "stderr", error):
+            self.add("yok-gizli.mp4", private=True)
+            job = self.wait("error")
+            self.later(lambda: "error" in self.engine.state_file.read_text())
+        self.assertNotIn("gizli", error.getvalue())
+        self.assertEqual(self.engine.diagnostics()["errors"], [])
+        self.assertEqual(list(self.engine.summary()["finished"].values()), [["error", ""]])
+        self.engine.remove(job["id"])
+        for file in (self.engine.state_file, self.engine.backup_file):
+            self.assertNotIn("gizli", file.read_text())
+
+    def test_private_download_does_not_touch_the_listed_one(self):
+        self.asleep()
+        self.add("1.mp4")
+        listed = next(iter(self.engine.jobs.values()))
+        path = self.place(listed)
+        self.engine.favorite(listed["id"], True)
+        self.assertEqual(self.add("1.mp4", private=True)["added"], 1)
+        self.assertEqual(self.place(list(self.engine.jobs.values())[-1]), path)
+        self.assertTrue(self.engine.jobs[listed["id"]]["fav"])
+        with self.assertRaises(engine.UserError):
+            self.add("2.mp4", private=True, public_only=True)
+
+    # ---------- dosya adları ----------
+    INFO = {"uploader": "Örnek / Kanal: \"1\"", "upload_date": "20260315", "webpage_url": "https://www.example.com:8080/izle?v=1"}
+
+    def ready(self, job, name="Başlık (1080p) [abc].mp4"):
+        path = engine.DATA_DIR / "temp" / job["id"] / "bitti" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(job["id"].encode())
+        return path
+
+    def place(self, job, info=None, **kwargs):
+        self.engine._home(job).mkdir(parents=True, exist_ok=True)
+        job.update(status="done", path=self.engine._place(job, self.ready(job, **kwargs), self.INFO if info is None else info))
+        job.pop("placing", None)
+        return Path(job["path"]).relative_to(ROOT / "indirilen").as_posix()
+
+    def test_file_names_follow_the_setting(self):
+        self.asleep()
+        wanted = {("title", ""): "Başlık (1080p) [abc].mp4", ("date-title", "site"): "example.com/2026-03-15 - Başlık (1080p) [abc].mp4"}
+        for (names, folders), path in wanted.items():
+            self.engine.update_settings({"names": names, "folders": folders})
+            self.add(f"{names}.mp4")
+            self.assertEqual(self.place(list(self.engine.jobs.values())[-1]), path)
+        self.engine.update_settings({"names": "uploader-title", "folders": "uploader"})
+        self.add("u.mp4")
+        path = self.place(list(self.engine.jobs.values())[-1])
+        self.assertRegex(path, r'^Örnek [^/:"]+ Kanal[^/:"]+/Örnek [^/:"]+ - Başlık \(1080p\) \[abc\]\.mp4$')
+        self.add("bos.mp4")  # site bilgi vermediyse yalnızca başlık
+        self.assertEqual(self.place(list(self.engine.jobs.values())[-1], {}), "Başlık (1080p) [abc] (2).mp4")
+        self.add("liste.mp4", group="Yaz")  # listenin kendi klasörü önce gelir
+        self.assertRegex(self.place(list(self.engine.jobs.values())[-1]), "^Yaz/Örnek")
+        for bad in ({"names": "%(id)s"}, {"names": None}, {"folders": "../x"}, {"folders": ["site"]}):
+            with self.assertRaises(engine.UserError):
+                self.engine.update_settings(bad)
+        self.engine._save()
+        state = json.loads(self.engine.state_file.read_text())
+        self.assertEqual(engine.Engine().settings["names"], "uploader-title")
+        state["settings"].update(names="../../x", folders="{}")
+        self.engine.state_file.write_text(json.dumps(state))
+        self.assertEqual([engine.Engine().settings[k] for k in ("names", "folders")], ["title", ""])
+
+    def test_odd_names_stay_in_the_folder(self):
+        for text in ("..", "../../kacis", "/etc/passwd", "C:\\Windows", "a\x00b\nc", ". . .", "CON", "nul.txt", "🎵" * 90, "x" * 500, "\ud800", "", None, 5):
+            name = engine.safe_name(text, 46)
+            self.assertNotRegex(name, r'[/\\:*?"<>|\x00-\x1f]|^\.|[. ]$|^(CON|nul)\b', repr(text))
+            self.assertLessEqual(len(name.encode()), 47)
+            lead = engine.lead_of({"uploader": text}, "uploader-title")
+            self.assertLessEqual(len(lead.encode()), engine.MAX_LEAD)
+            for folders in engine.FOLDERS:
+                self.assertNotIn("/", engine.subfolder_of({"uploader": text, "webpage_url": text}, folders, "http://[bozuk"))
+        self.assertEqual(engine.subfolder_of({}, "site", "https://ad:parola@m.example.com/x"), "example.com")
+
+    def test_name_setting_does_not_disturb_waiting_downloads(self):
+        self.asleep()
+        self.add("1.mp4")
+        job = next(iter(self.engine.jobs.values()))
+        before = self.engine._job_options(job, ROOT / "is")["outtmpl"]
+        self.assertIn("%(title).150B", before["default"])
+        self.engine.update_settings({"names": "uploader-title", "folders": "site"})
+        self.assertEqual(self.engine._job_options(job, ROOT / "is")["outtmpl"], before)
+        self.assertEqual(self.place(job), "Başlık (1080p) [abc].mp4")
+        Path(job["path"]).unlink()
+        for key in ("names", "folders"):  # eski sürümün kaydı
+            del job[key]
+        self.assertEqual(self.engine._job_options(job, ROOT / "is")["outtmpl"], before)
+        self.assertEqual(self.place(job), "Başlık (1080p) [abc].mp4")
+        self.add("2.mp4")
+        self.assertIn("%(title).100B", self.engine._job_options(list(self.engine.jobs.values())[-1], ROOT / "is")["outtmpl"]["default"])
+
+    def test_named_files_are_replaced_and_numbered(self):
+        self.asleep()
+        self.engine.update_settings({"names": "uploader-title", "folders": "site"})
+        self.add("1.mp4")
+        first = next(iter(self.engine.jobs.values()))
+        path = self.place(first)
+        self.assertEqual(self.add("1.mp4")["repeated"], 1)
+        self.add("2.mp4")  # aynı adlı başka içerik
+        self.assertIn(" (2).mp4", self.place(list(self.engine.jobs.values())[-1]))
+        self.add("1.mp4", force=True)
+        again = list(self.engine.jobs.values())[-1]
+        self.assertEqual(self.place(again), path)
+        self.assertEqual(Path(again["path"]).read_text(), again["id"])
+        self.engine.settings["folders"] = "uploader"
+        self.add("3.mp4")
+        (ROOT / "indirilen" / engine.safe_name(self.INFO["uploader"])).write_text("dosya")  # klasör açılamıyor
+        self.assertNotIn("/", self.place(list(self.engine.jobs.values())[-1]))
+        self.assertFalse(list((ROOT / "indirilen").rglob("*.part")))
+        self.add("4.mp4")  # taşınamazsa hazır dosya adıyla durur, "Yeniden dene" baştan indirmez
+        job = list(self.engine.jobs.values())[-1]
+        with mock.patch.object(engine.shutil, "move", side_effect=OSError(28, "No space left on device")), self.assertRaises(OSError):
+            self.place(job)
+        self.assertTrue((engine.DATA_DIR / "temp" / job["id"] / "bitti" / "Başlık (1080p) [abc].mp4").exists())
+
+    def test_example_shows_every_choice(self):
+        shown = self.engine.snapshot()["examples"]
+        self.assertEqual((set(shown["names"]), set(shown["folders"])), (set(engine.NAMES), set(engine.FOLDERS)))
+        self.assertEqual(shown["names"]["uploader-title"], "{uploader} - {title} (1080p) [abc123].mp4")
+        self.assertEqual(shown["folders"], {"": "", "site": "example.com", "uploader": "{uploader}"})
+
+    def test_followed_list_keeps_its_choices(self):
+        self.asleep()
+        entries = ["1.mp4"]
+        fake = lambda *args: {"kind": "list", "title": "K", "items": [{"url": self.base + n, "item": None, "title": n, "thumb": ""} for n in entries]}  # noqa: E731
+        with mock.patch.object(self.engine, "analyze", fake), mock.patch.object(self.engine, "ffmpeg", "ffmpeg"):
+            self.engine.follow(self.base + "liste", "720", "tr", False)
+            entries.append("2.mp4")
+            self.engine.check_follow(next(iter(self.engine.follows)))
+        job, = self.engine.jobs.values()
+        self.assertEqual((job["choice"], job["subtitle"], job["tags"]), ("720", "tr", False))
+
     def test_hours_window(self):
         for hours, clock, waits in (("01:00-07:00", "03:00", ""), ("01:00-07:00", "07:00", "hours"),
                                     ("23:00-06:00", "23:30", ""), ("23:00-06:00", "05:59", ""), ("23:00-06:00", "12:00", "hours")):

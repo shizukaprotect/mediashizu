@@ -31,12 +31,12 @@
 
 <header class="bar">
   <a class="brand" href="#indir"><img src="/icon.png" alt="" width="30" height="30">MediaShizu</a>
-  <nav aria-label="Bölümler">
-    <a href="#indir"><svg><use href="#i-down"/></svg>İndir</a>
-    <a href="#liste"><svg><use href="#i-list"/></svg>Liste<b id="badge" hidden></b></a>
-    <a href="#ayarlar" data-local><svg><use href="#i-gear"/></svg>Ayarlar</a>
+  <nav aria-label="Bölümler" data-t-aria-label="nav.label">
+    <a href="#indir" data-t="nav.download"><svg><use href="#i-down"/></svg>İndir</a>
+    <a href="#liste" data-t="nav.list"><svg><use href="#i-list"/></svg>Liste<b id="badge" hidden></b></a>
+    <a href="#ayarlar" data-local data-t="nav.settings"><svg><use href="#i-gear"/></svg>Ayarlar</a>
   </nav>
-  <p class="pill" id="health" role="status">Bağlanıyor</p>
+  <p class="pill" id="health" role="status" data-t="health.connecting">Bağlanıyor</p>
 </header>
 
 <main>
@@ -49,190 +49,234 @@
   </div>
 
   <section id="indir" class="page">
-    <h1 class="sr">İndir</h1>
+    <h1 class="sr" data-t="nav.download">İndir</h1>
     <div class="panel">
       <form id="link-form">
-        <label class="tag" for="url">Video veya liste bağlantısı</label>
+        <label class="tag" for="url" data-t="link.label">Video veya liste bağlantısı</label>
         <div class="field">
           <input id="url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://" aria-describedby="hint">
-          <button type="button" class="outline" id="paste" hidden>Yapıştır</button>
-          <button class="primary" id="analyze">Getir</button>
+          <button type="button" class="outline" id="paste" hidden data-t="link.paste">Yapıştır</button>
+          <button class="primary" id="analyze" data-t="link.get">Getir</button>
         </div>
-        <label class="switch quick"><input id="quick" type="checkbox" role="switch" aria-describedby="hint"><span>Tek dokunuşla indir <small id="hint"></small></span></label>
+        <label class="switch quick"><input id="quick" type="checkbox" role="switch" aria-describedby="hint"><span data-t="quick.label">Tek dokunuşla indir <small id="hint"></small></span></label>
+        <label class="switch quick" data-local><input id="private" type="checkbox" role="switch"><span data-t="private.label">Özel indirme <small data-t="private.note">Bitince listede ve raporda yer almaz, dosyası klasöründe kalır.</small></span></label>
         <p id="message" role="alert" hidden></p>
       </form>
       <div class="waiting" id="waiting" hidden><i></i><i></i><i></i><p class="note" id="waiting-text" role="status"></p></div>
-      <div id="result" aria-label="Bulunan içerik" role="region" hidden></div>
+      <div id="result" aria-label="Bulunan içerik" data-t-aria-label="result.label" role="region" hidden></div>
     </div>
     <div class="recent" id="recent" hidden>
-      <div class="head"><h2 class="tag">Son indirmeler</h2><a href="#liste">Tümünü gör</a></div>
+      <div class="head"><h2 class="tag" data-t="recent.title">Son indirmeler</h2><a href="#liste" data-t="recent.all">Tümünü gör</a></div>
       <ul class="jobs panel" id="recent-jobs"></ul>
     </div>
   </section>
 
   <section id="liste" class="page" hidden>
-    <h1 class="sr">İndirme listesi</h1>
+    <h1 class="sr" data-t="list.title">İndirme listesi</h1>
     <div class="panel flush">
       <div class="tools">
-        <div class="segment" id="filter" role="radiogroup" aria-label="Süz">
-          <label><input type="radio" name="filter" value="all" checked>Tümü</label>
-          <label><input type="radio" name="filter" value="active">Süren</label>
-          <label><input type="radio" name="filter" value="done">Biten</label>
-          <label><input type="radio" name="filter" value="failed">Sorunlu</label>
-          <label><input type="radio" name="filter" value="fav">Favori</label>
+        <div class="segment" id="filter" role="radiogroup" aria-label="Süz" data-t-aria-label="list.filter">
+          <label data-t="list.all"><input type="radio" name="filter" value="all" checked>Tümü</label>
+          <label data-t="list.active"><input type="radio" name="filter" value="active">Süren</label>
+          <label data-t="list.done"><input type="radio" name="filter" value="done">Biten</label>
+          <label data-t="list.failed"><input type="radio" name="filter" value="failed">Sorunlu</label>
+          <label data-t="list.favorites"><input type="radio" name="filter" value="fav">Favori</label>
         </div>
-        <label class="search"><svg><use href="#i-search"/></svg><span class="sr">Listede ara</span>
-          <input id="search" type="search" placeholder="Listede ara"></label>
+        <label class="search"><svg><use href="#i-search"/></svg><span class="sr" data-t="list.search">Listede ara</span>
+          <input id="search" type="search" placeholder="Listede ara" data-t-placeholder="list.search"></label>
       </div>
       <div class="empty" id="empty"><img src="/shizu-uyuyor.png" alt="" width="260" height="88"><p id="empty-text"></p></div>
       <ul class="jobs" id="jobs"></ul>
       <div class="foot">
         <span id="count"></span>
-        <button class="ghost" id="pause-all" hidden>Tümünü duraklat</button>
-        <button class="ghost" id="resume-all" hidden>Tümünü sürdür</button>
-        <button class="ghost" id="open-folder" data-local><svg><use href="#i-folder"/></svg>Klasörü aç</button>
-        <button class="ghost" id="clear" hidden>Bitenleri temizle</button>
+        <button class="ghost" id="pause-all" hidden data-t="list.pause-all">Tümünü duraklat</button>
+        <button class="ghost" id="resume-all" hidden data-t="list.resume-all">Tümünü sürdür</button>
+        <button class="ghost" id="open-folder" data-local data-t="list.folder"><svg><use href="#i-folder"/></svg>Klasörü aç</button>
+        <button class="ghost" id="clear" hidden data-t="list.clear">Bitenleri temizle</button>
       </div>
     </div>
   </section>
 
   <section id="takip" class="page narrow" hidden>
-    <a class="back" href="#ayarlar"><svg><use href="#i-back"/></svg>Ayarlar</a>
+    <a class="back" href="#ayarlar" data-t="nav.settings"><svg><use href="#i-back"/></svg>Ayarlar</a>
     <div class="panel flush">
       <div class="intro">
-        <h1 class="title"><svg><use href="#i-bell"/></svg>Takip edilen listeler</h1>
-        <p>Listeye veya kanala yeni bir şey eklenince kendiliğinden iner. MediaShizu açıkken 6 saatte bir bakılır.</p>
+        <h1 class="title" data-t="follow.title"><svg><use href="#i-bell"/></svg>Takip edilen listeler</h1>
+        <p data-t="follow.about">Listeye veya kanala yeni bir şey eklenince kendiliğinden iner. MediaShizu açıkken 6 saatte bir bakılır.</p>
       </div>
       <ul id="follows"></ul>
-      <p class="empty" id="no-follows">Henüz takip yok. İndir sekmesinde bir liste bağlantısı getir, sonra "Yenileri takip et" düğmesine bas.</p>
+      <p class="empty" id="no-follows" data-t="follow.empty">Henüz takip yok. İndir sekmesinde bir liste bağlantısı getir, sonra "Yenileri takip et" düğmesine bas.</p>
+    </div>
+  </section>
+
+  <section id="onayar" class="page narrow" hidden>
+    <a class="back" href="#ayarlar" data-t="nav.settings"><svg><use href="#i-back"/></svg>Ayarlar</a>
+    <div class="panel flush">
+      <div class="intro">
+        <h1 class="title" data-t="preset.title"><svg><use href="#i-gear"/></svg>Ön ayarlar</h1>
+        <p data-t="preset.about">Sık kullandığın seçimleri bir adla sakla, indirirken tek dokunuşla seç. Varsayılan ön ayar hazır seçili gelir ve tek dokunuşla indirmede kullanılır.</p>
+        <button type="button" class="outline" id="preset-new" data-t="preset.new">Yeni ön ayar</button>
+      </div>
+      <ul id="presets"></ul>
+      <p class="empty" id="no-presets" data-t="preset.empty">Henüz ön ayarın yok.</p>
     </div>
   </section>
 
   <section id="telefon" class="page narrow" hidden>
-    <a class="back" href="#ayarlar"><svg><use href="#i-back"/></svg>Ayarlar</a>
+    <a class="back" href="#ayarlar" data-t="nav.settings"><svg><use href="#i-back"/></svg>Ayarlar</a>
     <div class="panel">
-      <h1 class="title"><svg><use href="#i-phone"/></svg>Telefon bağla</h1>
-      <p>Telefonun aynı Wi-Fi ağında olsun. Tarayıcısında bu adresi aç ve kodu gir.</p>
+      <h1 class="title" data-t="phone.title"><svg><use href="#i-phone"/></svg>Telefon bağla</h1>
+      <p data-t="phone.about">Telefonun aynı Wi-Fi ağında olsun. Tarayıcısında bu adresi aç ve kodu gir.</p>
       <dl id="share-info" class="codes" hidden>
-        <dt class="tag">Adres</dt><dd id="share-url"></dd>
-        <dt class="tag">Kod</dt><dd id="share-code"></dd>
+        <dt class="tag" data-t="phone.address">Adres</dt><dd id="share-url"></dd>
+        <dt class="tag" data-t="phone.code">Kod</dt><dd id="share-code"></dd>
       </dl>
       <p id="share-error" role="alert" hidden></p>
-      <button class="primary" id="toggle-share">Bağlantıyı aç</button>
-      <p class="note">Bağlantı şifrelenmez. Yalnızca güvendiğin ev ağında aç, işin bitince kapat.</p>
+      <button class="primary" id="toggle-share" data-t="phone.open">Bağlantıyı aç</button>
+      <p class="note" data-t="phone.warning">Bağlantı şifrelenmez. Yalnızca güvendiğin ev ağında aç, işin bitince kapat.</p>
     </div>
   </section>
 
   <section id="ayarlar" class="page narrow" hidden>
-    <h1 class="sr">Ayarlar</h1>
+    <h1 class="sr" data-t="nav.settings">Ayarlar</h1>
     <form id="settings-form">
       <div class="panel basics">
-        <label data-desktop><span class="tag">İndirme klasörü</span><input name="folder" type="text" spellcheck="false" required></label>
-        <label class="switch" data-android hidden><input name="wifi_only" type="checkbox" role="switch"><span>Yalnızca Wi-Fi'da indir</span></label>
-        <label class="switch" id="notify-row"><input id="notify" type="checkbox" role="switch"><span>İndirme bitince bildirim göster</span></label>
-        <div class="theme-row"><span class="tag" id="theme-label">Tema</span>
+        <label data-desktop><span class="tag" data-t="set.folder">İndirme klasörü</span><input name="folder" type="text" spellcheck="false" required></label>
+        <label class="switch" data-android hidden><input name="wifi_only" type="checkbox" role="switch"><span data-t="set.wifi">Yalnızca Wi-Fi'da indir</span></label>
+        <label class="switch" id="notify-row"><input id="notify" type="checkbox" role="switch"><span data-t="set.notify">İndirme bitince bildirim göster</span></label>
+        <div class="theme-row"><span class="tag" id="theme-label" data-t="set.theme">Tema</span>
           <div class="segment" id="theme" role="radiogroup" aria-labelledby="theme-label">
-            <label><input type="radio" name="theme" value="dark">Koyu</label>
-            <label><input type="radio" name="theme" value="light">Açık</label>
-            <label><input type="radio" name="theme" value="auto">Sistem</label>
+            <label data-t="set.dark"><input type="radio" name="theme" value="dark">Koyu</label>
+            <label data-t="set.light"><input type="radio" name="theme" value="light">Açık</label>
+            <label data-t="set.system"><input type="radio" name="theme" value="auto">Sistem</label>
+          </div>
+        </div>
+        <div class="theme-row"><span class="tag" id="language-label" data-t="set.language">Dil</span>
+          <div class="segment" id="language" role="radiogroup" aria-labelledby="language-label">
+            <label data-t="set.system"><input type="radio" name="language" value="auto">Sistem</label>
+            <label lang="tr"><input type="radio" name="language" value="tr">Türkçe</label>
+            <label lang="en"><input type="radio" name="language" value="en">English</label>
           </div>
         </div>
       </div>
       <div class="panel flush groups">
-        <a class="go" href="#telefon"><svg><use href="#i-phone"/></svg><span>Telefon bağla<small>Aynı Wi-Fi'daki telefondan kullan</small></span><svg><use href="#i-next"/></svg></a>
+        <a class="go" href="#telefon"><svg><use href="#i-phone"/></svg><span data-t="phone.title">Telefon bağla<small data-t="set.phone-note">Aynı Wi-Fi'daki telefondan kullan</small></span><svg><use href="#i-next"/></svg></a>
         <details class="group">
-          <summary><svg><use href="#i-down"/></svg><span>İndirme<small>Etiket, hız, saat, takip edilen listeler</small></span></summary>
+          <summary><svg><use href="#i-down"/></svg><span data-t="set.download">İndirme<small data-t="set.download-note">Ön ayarlar, dosya adı, hız, takip edilen listeler</small></span></summary>
           <div>
-        <label class="switch"><input name="tags" type="checkbox" role="switch"><span>Dosyaya başlık, sanatçı ve kapak ekle</span></label>
-        <label class="switch"><input name="lists" type="checkbox" role="switch"><span>Listeleri kendi klasörüne indir</span></label>
-          <label class="switch"><input name="timed" type="checkbox" role="switch"><span>Yalnızca belirli saatlerde indir</span></label>
+        <a class="go plain" href="#onayar"><span data-t="preset.title">Ön ayarlar</span><svg><use href="#i-next"/></svg></a>
+        <label class="switch"><input name="tags" type="checkbox" role="switch"><span data-t="set.tags">Dosyaya başlık, sanatçı ve kapak ekle</span></label>
+        <label class="switch"><input name="lists" type="checkbox" role="switch"><span data-t="set.lists">Listeleri kendi klasörüne indir</span></label>
+        <label><span class="tag" data-t="set.names">Dosya adı</span>
+          <select name="names"><option value="title" data-t="set.names-title">Başlık</option><option value="uploader-title" data-t="set.names-uploader">Yükleyen - Başlık</option><option value="date-title" data-t="set.names-date">Tarih - Başlık</option></select></label>
+        <label><span class="tag" data-t="set.folders">Alt klasör</span>
+          <select name="folders" aria-describedby="name-example"><option value="" data-t="set.folders-none">Kullanma</option><option value="site" data-t="set.folders-site">Siteye göre</option><option value="uploader" data-t="set.folders-uploader">Yükleyene göre</option></select>
+          <small id="name-example" role="status"></small><small data-t="set.names-note">Bundan sonra eklenen indirmelerde geçerlidir. Kendi klasörüne inen listelere alt klasör açılmaz.</small></label>
+        <label class="switch"><input name="sponsors" type="checkbox" role="switch"><span data-t="set.sponsors">Sponsor bölümlerini atla <small data-t="set.sponsors-note">Yalnızca YouTube'da çalışır. Bölümleri SponsorBlock (sponsor.ajay.app) adlı bağımsız hizmetten öğrenir: o hizmet IP adresini ve videonun kimliğinden üretilen 4 karakterlik bir kodu görür, bağlantıyı görmez. Kesit alırken uygulanmaz.</small></span></label>
+        <p class="note" data-probe hidden data-t="set.sponsors-probe">Bunun için ffprobe gerekiyor. FFmpeg'in tam sürümünü kurunca açılabilir.</p>
+          <label class="switch"><input name="timed" type="checkbox" role="switch"><span data-t="set.timed">Yalnızca belirli saatlerde indir</span></label>
           <div id="hours" hidden>
-            <label><span class="tag">Başlangıç</span><input name="from" type="time" value="01:00"></label>
-            <label><span class="tag">Bitiş</span><input name="until" type="time" value="07:00"></label>
+            <label><span class="tag" data-t="set.from">Başlangıç</span><input name="from" type="time" value="01:00"></label>
+            <label><span class="tag" data-t="set.until">Bitiş</span><input name="until" type="time" value="07:00"></label>
           </div>
-        <label><span class="tag">Aynı anda indirme</span>
+        <label><span class="tag" data-t="set.parallel">Aynı anda indirme</span>
           <select name="parallel"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
-        <label><span class="tag">Dosya başına bağlantı</span>
-          <select name="connections"><option value="1">1 (en uyumlu)</option><option value="4">4</option><option value="8">8 (önerilen)</option><option value="16">16 (en hızlı)</option></select>
-          <small>Sunucu hızı bağlantı başına kısıyorsa indirme hızlanır. İnternet hızının üstüne çıkmaz.</small></label>
-        <label><span class="tag">İndirme başına hız sınırı</span>
-          <select name="limit"><option value="0">Sınırsız</option><option value="1">1 MB/sn</option><option value="2">2 MB/sn</option><option value="5">5 MB/sn</option><option value="10">10 MB/sn</option></select></label>
-        <a class="go plain" href="#takip"><span>Takip edilen listeler</span><svg><use href="#i-next"/></svg></a>
+        <label><span class="tag" data-t="set.connections">Dosya başına bağlantı</span>
+          <select name="connections"><option value="1" data-t="set.connections-safe" data-n="1">1 (en uyumlu)</option><option value="4">4</option><option value="8" data-t="set.connections-best" data-n="8">8 (önerilen)</option><option value="16" data-t="set.connections-fast" data-n="16">16 (en hızlı)</option></select>
+          <small data-t="set.connections-note">Sunucu hızı bağlantı başına kısıyorsa indirme hızlanır. İnternet hızının üstüne çıkmaz.</small></label>
+        <label><span class="tag" data-t="set.limit">İndirme başına hız sınırı</span>
+          <select name="limit"><option value="0" data-t="set.no-limit">Sınırsız</option><option value="1" data-t="set.limit-value" data-n="1">1 MB/sn</option><option value="2" data-t="set.limit-value" data-n="2">2 MB/sn</option><option value="5" data-t="set.limit-value" data-n="5">5 MB/sn</option><option value="10" data-t="set.limit-value" data-n="10">10 MB/sn</option></select></label>
+        <a class="go plain" href="#takip"><span data-t="follow.title">Takip edilen listeler</span><svg><use href="#i-next"/></svg></a>
           </div>
         </details>
         <details class="group">
-          <summary><svg><use href="#i-half"/></svg><span>Shizu ve görünüm<small>Gökyüzü, 3B, sesler</small></span></summary>
+          <summary><svg><use href="#i-half"/></svg><span data-t="set.look">Shizu ve görünüm<small data-t="set.look-note">Gökyüzü, 3B, sesler</small></span></summary>
           <div>
-        <label><span class="tag">Shizu'nun gökyüzü</span>
-          <select id="sky"><option value="real">Gerçek saate göre</option><option value="theme">Temaya göre</option></select></label>
-        <label class="switch"><input id="three" type="checkbox" role="switch"><span>Shizu'yu 3B göster <small>Telefonun ısınırsa veya yavaşlarsa kapat.</small></span></label>
-        <label class="switch"><input id="sound" type="checkbox" role="switch"><span>Shizu sesleri</span></label>
+        <label><span class="tag" data-t="set.sky">Shizu'nun gökyüzü</span>
+          <select id="sky"><option value="real" data-t="set.sky-real">Gerçek saate göre</option><option value="theme" data-t="set.sky-theme">Temaya göre</option></select></label>
+        <label class="switch"><input id="three" type="checkbox" role="switch"><span data-t="set.three">Shizu'yu 3B göster <small data-t="set.three-note">Telefonun ısınırsa veya yavaşlarsa kapat.</small></span></label>
+        <label class="switch"><input id="sound" type="checkbox" role="switch"><span data-t="set.sound">Shizu sesleri</span></label>
           </div>
         </details>
         <details class="group">
-          <summary><svg><use href="#i-key"/></svg><span>Giriş gerektiren siteler<small>Kendi hesabınla görebildiklerin</small></span></summary>
+          <summary><svg><use href="#i-key"/></svg><span data-t="set.sites">Giriş gerektiren siteler<small data-t="set.sites-note">Kendi hesabınla görebildiklerin</small></span></summary>
           <div>
-        <p>O sitenin <b>cookies.txt</b> dosyasını ekle. Dosyayı tarayıcı eklentisiyle dışa aktarabilirsin.</p>
+        <p data-t="cookie.about">O sitenin cookies.txt dosyasını ekle. Dosyayı tarayıcı eklentisiyle dışa aktarabilirsin.</p>
         <p class="note" id="cookie-state"></p>
         <p id="cookie-error" role="alert" hidden></p>
         <div class="save-row">
-          <button type="button" class="outline" id="cookie-add">Dosya seç</button>
-          <button type="button" class="ghost" id="cookie-remove" hidden>Çerezleri sil</button>
+          <button type="button" class="outline" id="cookie-add" data-t="cookie.choose">Dosya seç</button>
+          <button type="button" class="ghost" id="cookie-remove" hidden data-t="cookie.remove">Çerezleri sil</button>
           <input id="cookie-file" type="file" accept=".txt,text/plain" hidden>
         </div>
-        <p class="note">Çerezler hesabına giriş sağlar. Yalnızca bu cihazda saklanır, dosyayı kimseyle paylaşma.</p>
-        <label data-desktop><span class="tag">Tarayıcı oturumu</span>
+        <p class="note" data-t="cookie.warning">Çerezler hesabına giriş sağlar. Yalnızca bu cihazda saklanır, dosyayı kimseyle paylaşma.</p>
+        <label data-desktop><span class="tag" data-t="set.browser">Tarayıcı oturumu</span>
           <select name="browser">
-            <option value="">Kullanma</option><option value="chrome">Chrome</option><option value="firefox">Firefox</option>
+            <option value="" data-t="set.browser-none">Kullanma</option><option value="chrome">Chrome</option><option value="firefox">Firefox</option>
             <option value="edge">Edge</option><option value="brave">Brave</option><option value="opera">Opera</option><option value="safari">Safari</option>
           </select>
-          <small>Giriş isteyen siteler için o tarayıcıdaki çerezler okunur. Gerekmedikçe kapalı tut.</small></label>
+          <small data-t="set.browser-note">Giriş isteyen siteler için o tarayıcıdaki çerezler okunur. Gerekmedikçe kapalı tut.</small></label>
           </div>
         </details>
         <details class="group">
-          <summary><svg><use href="#i-pulse"/></svg><span>Sorun giderme<small>Denetle ve raporu kopyala</small></span></summary>
+          <summary><svg><use href="#i-pulse"/></svg><span data-t="check.title">Sorun giderme<small data-t="check.note">Denetle ve raporu kopyala</small></span></summary>
           <div>
-        <p>Bir sorun olursa denetle ve sonucu paylaş. İçerik adları ve bağlantılar rapora yazılmaz.</p>
+        <p data-t="check.about">Bir sorun olursa denetle ve sonucu paylaş. İçerik adları ve bağlantılar rapora yazılmaz.</p>
         <ul id="diagnostics" class="checks" hidden></ul>
-        <div class="save-row"><button type="button" class="outline" id="diagnose">Denetle</button><button type="button" class="ghost" id="copy-diagnostics" hidden>Raporu kopyala</button></div>
+        <div class="save-row"><button type="button" class="outline" id="diagnose" data-t="check.run">Denetle</button><button type="button" class="ghost" id="copy-diagnostics" hidden data-t="check.copy">Raporu kopyala</button></div>
           </div>
         </details>
       </div>
       <div class="panel save-bar" id="save-bar" hidden>
         <p id="settings-error" role="alert" hidden></p>
-        <span id="saved" role="status">Kaydedilmemiş değişiklik var</span><button class="primary">Kaydet</button>
+        <span id="saved" role="status" data-t="set.unsaved">Kaydedilmemiş değişiklik var</span><button type="button" class="ghost" id="discard" data-t="common.cancel">Vazgeç</button><button class="primary" data-t="set.save">Kaydet</button>
       </div>
     </form>
-    <p class="note rights">Yalnızca indirme hakkın olan içerikleri indir ve her sitenin koşullarına uy. MediaShizu hiçbir siteyle bağlantılı değildir, kopya korumasını aşmaz.</p>
-    <div class="save-row licences" id="licences"><button type="button" class="ghost" value="gpl">GPL-3.0</button><button type="button" class="ghost" value="parcalar">Kullanılan parçalar</button><button type="button" class="ghost" value="maskot">Shizu maskotu</button><button type="button" class="ghost" value="yazi">Yazı tipi</button></div>
-    <div class="about"><p class="note" id="version"></p><button type="button" class="ghost" id="quit">MediaShizu'yu kapat</button></div>
+    <p class="note rights" data-t="about.rights">Yalnızca indirme hakkın olan içerikleri indir ve her sitenin koşullarına uy. MediaShizu hiçbir siteyle bağlantılı değildir, kopya korumasını aşmaz.</p>
+    <div class="save-row licences" id="licences"><button type="button" class="ghost" value="gpl">GPL-3.0</button><button type="button" class="ghost" value="parcalar" data-t="about.parts">Kullanılan parçalar</button><button type="button" class="ghost" value="maskot" data-t="about.mascot">Shizu maskotu</button><button type="button" class="ghost" value="yazi" data-t="about.font">Yazı tipi</button></div>
+    <div class="about"><p class="note" id="version"></p><button type="button" class="ghost" id="quit" data-t="quit.label">MediaShizu'yu kapat</button></div>
   </section>
 </main>
 
 <dialog id="player" aria-labelledby="player-title">
-  <div class="player-head"><h2 id="player-title"></h2><button class="ghost" id="close-player">Kapat</button></div>
+  <div class="player-head"><h2 id="player-title"></h2><button class="ghost" id="close-player" data-t="common.close">Kapat</button></div>
   <canvas id="stage" hidden></canvas>
   <video id="video" controls playsinline></video>
-  <p id="player-error" role="alert" hidden>Bu tarayıcı dosyayı oynatamıyor. Dosyayı başka bir oynatıcıda aç.</p>
+  <p id="player-error" role="alert" hidden data-t="player.failed">Bu tarayıcı dosyayı oynatamıyor. Dosyayı başka bir oynatıcıda aç.</p>
   <div class="transport">
-    <button class="outline" id="previous">Önceki</button>
-    <button class="outline" id="next">Sonraki</button>
+    <button class="outline" id="previous" data-t="player.previous">Önceki</button>
+    <button class="outline" id="next" data-t="player.next">Sonraki</button>
   </div>
   <details class="extras" id="player-options">
-    <summary>Seçenekler<span id="options-hint"></span></summary>
+    <summary data-t="player.options">Seçenekler<span id="options-hint"></span></summary>
     <div class="rows">
-      <label class="row"><span>Hız</span><select id="rate"><option value="0.75">0,75x</option><option value="1" selected>1x</option><option value="1.25">1,25x</option><option value="1.5">1,5x</option><option value="2">2x</option></select></label>
-      <label class="row"><span>Çalma sırası</span><select id="order"><option value="">Sırayla</option><option value="mix">Karışık</option><option value="one">Bunu tekrarla</option></select></label>
+      <label class="row"><span data-t="player.rate">Hız</span><select id="rate"><option value="0.75">0,75x</option><option value="1" selected>1x</option><option value="1.25">1,25x</option><option value="1.5">1,5x</option><option value="2">2x</option></select></label>
+      <label class="row"><span data-t="player.order">Çalma sırası</span><select id="order"><option value="" data-t="player.in-order">Sırayla</option><option value="mix" data-t="player.shuffle">Karışık</option><option value="one" data-t="player.repeat">Bunu tekrarla</option></select></label>
     </div>
   </details>
 </dialog>
 <dialog id="studio" aria-labelledby="studio-title">
-  <div class="player-head"><h2 id="studio-title"></h2><button class="ghost" id="studio-close">Kapat</button></div>
+  <div class="player-head"><h2 id="studio-title"></h2><button class="ghost" id="studio-close" data-t="common.close">Kapat</button></div>
   <video id="studio-video" controls playsinline></video>
-  <div class="tiles" id="tiles" role="radiogroup" aria-label="Ne yapalım?"></div>
+  <div class="tiles" id="tiles" role="radiogroup" aria-label="Ne yapalım?" data-t-aria-label="studio.label"></div>
   <div id="studio-options"></div>
   <p id="studio-error" role="alert" hidden></p>
   <button class="primary" id="studio-go"></button>
+</dialog>
+<dialog id="preset" aria-labelledby="preset-title">
+  <form id="preset-form">
+    <h2 id="preset-title" class="title"></h2>
+    <label><span class="tag" data-t="preset.name">Ad</span><input name="name" type="text" autocomplete="off" maxlength="40" required></label>
+    <label><span class="tag" data-t="preset.quality">Kalite veya ses biçimi</span><select name="choice"></select></label>
+    <label id="preset-subtitle"><span class="tag" data-t="preset.subtitle">Altyazı (varsa eklenir)</span><select name="subtitle"></select></label>
+    <label class="switch"><input name="tags" type="checkbox" role="switch"><span data-t="preset.tags">Başlık, sanatçı ve kapak ekle</span></label>
+    <label class="switch"><input name="sponsors" type="checkbox" role="switch"><span data-t="set.sponsors">Sponsor bölümlerini atla <small data-t="set.sponsors-note">Yalnızca YouTube'da çalışır. Bölümleri SponsorBlock (sponsor.ajay.app) adlı bağımsız hizmetten öğrenir: o hizmet IP adresini ve videonun kimliğinden üretilen 4 karakterlik bir kodu görür, bağlantıyı görmez. Kesit alırken uygulanmaz.</small></span></label>
+    <p class="note" data-probe hidden data-t="set.sponsors-probe">Bunun için ffprobe gerekiyor. FFmpeg'in tam sürümünü kurunca açılabilir.</p>
+    <label class="switch"><input name="default" type="checkbox" role="switch"><span data-t="preset.default">Varsayılan olsun</span></label>
+    <p id="preset-error" role="alert" hidden></p>
+    <button class="primary" data-t="set.save">Kaydet</button>
+    <button type="button" class="ghost" id="preset-cancel" data-t="common.cancel">Vazgeç</button>
+  </form>
 </dialog>
 <dialog id="ask" aria-labelledby="ask-title">
   <h2 id="ask-title" class="title"></h2>
@@ -246,14 +290,15 @@
 <dialog id="login" aria-labelledby="login-title">
   <form id="login-form">
     <img class="greet" src="/shizu-merakli.png" alt="" width="220" height="79">
-    <h2 id="login-title" class="title">Kodu gir</h2>
-    <label><span class="tag">Bilgisayardaki 8 haneli kod</span>
+    <h2 id="login-title" class="title" data-t="login.title">Kodu gir</h2>
+    <label><span class="tag" data-t="login.code">Bilgisayardaki 8 haneli kod</span>
       <input name="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" required></label>
     <p id="login-error" role="alert" hidden></p>
-    <button class="primary">Bağlan</button>
+    <button class="primary" data-t="login.go">Bağlan</button>
   </form>
 </dialog>
 <script src="/shizu3d.js"></script>
+<script src="/i18n.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

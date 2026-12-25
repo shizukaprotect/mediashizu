@@ -31,6 +31,7 @@ WEB = Path(__file__).resolve().parent / "web"
 PAGES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/i18n.js": ("i18n.js", "text/javascript; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/shizu3d.js": ("shizu3d.js", "text/javascript; charset=utf-8"),
     "/shizu-worker.js": ("shizu-worker.js", "text/javascript; charset=utf-8"),
@@ -47,7 +48,7 @@ PAGES = {
 # Uygulamanın içinden okunabilen lisans metinleri.
 LICENCES = {"/lisans/gpl": "LICENSE", "/lisans/parcalar": "LICENSE-3RDPARTY.md", "/lisans/maskot": "web/LISANS-maskot.txt", "/lisans/yazi": "web/OFL-DMSans.txt"}
 # Bağlı telefonun gördüğü alanlar; yeni eklenen bir alan kendiliğinden sızmasın diye tek tek yazılır.
-REMOTE_FIELDS = ("id", "url", "item", "title", "thumb", "choice", "clip", "subtitle", "group", "tool", "label", "status", "percent", "speed",
+REMOTE_FIELDS = ("id", "url", "item", "title", "thumb", "choice", "clip", "subtitle", "tags", "video", "audio", "sponsors", "group", "tool", "label", "status", "percent", "speed",
                  "eta", "size", "error", "note", "missing", "fav", "now", "stopping", "created")
 CSP = ("default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; media-src 'self'; manifest-src 'self'; "
        "img-src 'self' https: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
@@ -494,16 +495,18 @@ class Handler(BaseHTTPRequestHandler):
             "/api/analyze": lambda: engine.analyze(data.get("url"), data.get("whole_list") is True, public_only=self.remote),
             "/api/add": lambda: engine.add(
                 data.get("items"), data.get("choice"), data.get("start"), data.get("end"), data.get("subtitle"),
-                data.get("group"), data.get("force") is True, self.remote),
+                data.get("group"), data.get("force") is True, self.remote, data.get("tags"), data.get("video"), data.get("audio"), data.get("sponsors"), data.get("private") is True),
             "/api/favorite": lambda: engine.favorite(data.get("id"), data.get("on")),
             "/api/pause-all": engine.pause_all,
             "/api/resume-all": engine.resume_all,
             "/api/delete-file": lambda: engine.delete_file(data.get("id")),
             "/api/make": lambda: engine.make(data.get("id"), data.get("tool"), data.get("start"), data.get("value")),
             "/api/first": lambda: engine.first(data.get("id")),
-            "/api/follow": lambda: engine.follow(data.get("url"), data.get("choice")),
+            "/api/follow": lambda: engine.follow(data.get("url"), data.get("choice"), data.get("subtitle"), data.get("tags"), data.get("sponsors")),
             "/api/unfollow": lambda: engine.unfollow(data.get("id")),
             "/api/check-follow": lambda: engine.check_follow(data.get("id")),
+            "/api/preset": lambda: engine.save_preset(data),
+            "/api/preset-remove": lambda: engine.remove_preset(data.get("id")),
             "/api/cookies": lambda: engine.set_cookies(data.get("text")),
             "/api/diagnostics": engine.diagnostics,
             "/api/pause": lambda: engine.pause(data.get("id")),
@@ -548,12 +551,14 @@ class RemoteHandler(Handler):
         state = self.engine.snapshot()
         jobs = []
         for job in state["jobs"]:
+            if job.get("private"):
+                continue
             shown = {name: job[name] for name in REMOTE_FIELDS if name in job}
             shown["files"] = [Path(path).name for path in job.get("files") or []]
             if job.get("error"):  # hata yazısında dosya yolu olabilir
                 shown["error"] = self.engine.without_paths(job["error"])
             jobs.append(shown)
-        return {"jobs": jobs, "settings": {}, "remote": True, "waiting": state["waiting"]}
+        return {"jobs": jobs, "settings": {}, "presets": state["presets"], "remote": True, "waiting": state["waiting"]}
 
 
 def show_running(address: str) -> bool:

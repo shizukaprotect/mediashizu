@@ -19,8 +19,8 @@ another Android app, and the file goes straight from the site to your device. Wh
 
 <img src="docs/assets/readme/shizu.gif" width="100%" alt="Shizu swims while the percentage grows, then dives into the water">
 
-> **Early version.** The download engine has automated tests, but the Android app has not been tested
-> systematically on different phones. The interface is in Turkish only for now.
+> **Good to know.** The download engine has automated tests, but the Android app has not been tested
+> systematically on different phones. The interface is in English and Turkish.
 
 <a id="screens"></a>
 
@@ -51,11 +51,14 @@ another Android app, and the file goes straight from the site to your device. Wh
 
 **Downloading**
 
-- **One tap.** Turn on *Tek dokunuşla indir* once. After that a pasted or shared link starts at once, in the last quality you picked. Playlists are shown first so you can choose.
+- **One tap.** Turn on *One-tap download* once. After that a pasted or shared link starts at once, in the last quality you picked. Playlists are shown first so you can choose.
 - **Quality you choose,** up to the best the site offers, or only the sound as MP3 (320 / 192 kbps) or M4A, with title and cover art.
 - **Up to 16 connections per file** when the server allows it, 8 by default. It cannot go faster than your internet.
 - **Continues where it stopped** after a pause, a dropped connection or a closed app, if the server allows it.
 - **Playlists, clips and subtitles.** Choose items from a list, download only a part, or embed subtitles.
+- **Presets.** Save quality, subtitles and tags under a name and pick them with one tap.
+- **Exact format.** For a single video, choose picture and sound separately by resolution, codec and estimated size.
+- **Private download.** The finished item is not kept in the list or the report. The file stays.
 - **Your computer from your phone.** A phone on the same Wi-Fi can use MediaShizu on the computer with a code.
 
 **Listening**
@@ -68,13 +71,16 @@ another Android app, and the file goes straight from the site to your device. Wh
 - **Android widget** with the download progress on your home screen.
 
 <details>
-<summary><b>More, under Ayarlar (Settings)</b></summary>
+<summary><b>More, under Settings</b></summary>
 
-- *İndirme*: speed limit, parallel downloads, connections per file, download only between chosen hours
-- *İndirme › Takip edilen listeler*: follow a playlist or channel and get new items automatically (checked every 6 hours while the app is open)
-- *Yalnızca Wi-Fi'da indir*: only on Wi-Fi (Android)
-- *Shizu ve görünüm*: sky, 3D on or off, sounds
-- *Sorun giderme*: a diagnostics report made to leave out titles and links
+- *Language*: system, Turkish or English
+- *Downloads*: speed limit, parallel downloads, connections per file, download only between chosen hours
+- *Downloads*: file name (title, uploader or date first) and subfolders by site or uploader
+- *Downloads › Skip sponsor segments*: YouTube only, off by default, needs a full FFmpeg with ffprobe
+- *Downloads › Followed playlists*: follow a playlist or channel and get new items automatically (checked every 6 hours while the app is open)
+- *Download on Wi-Fi only* (Android)
+- *Shizu and appearance*: sky, 3D on or off, sounds
+- *Troubleshooting*: a diagnostics report made to leave out titles and links
 - At the bottom: the licence texts of the app and its parts
 
 </details>
@@ -97,13 +103,13 @@ will download: sites change and some ask you to sign in. Copy-protected services
 
 <img src="docs/assets/readme/h-03.png" width="100%" alt="03 Studio">
 
-Open the **⋯** menu of a finished download and choose **Dönüştür** (Convert):
+Open the **⋯** menu of a finished download and choose **Convert**:
 
 | Tool | What you get |
 |---|---|
-| **Durum videosu** | A long video cut into 30, 60 or 90 second parts, up to 20 parts |
-| **Küçült** | A video under 8, 16, 25 or 50 MB. Very long videos may not fit |
-| **MP3 yap** | Only the sound |
+| **Status video** | A long video cut into 30, 60 or 90 second parts, up to 20 parts |
+| **Shrink** | A video under 8, 16, 25 or 50 MB. Very long videos may not fit |
+| **Make MP3** | Only the sound |
 
 <a id="install"></a>
 
@@ -134,7 +140,7 @@ project's own `.venv` folder. With Edge, Chrome or Brave it opens in its own win
 
 ### iPhone and iPad
 
-There is no iOS app. Open MediaShizu on a computer, choose **Ayarlar › Telefon bağla › Bağlantıyı aç**, then open
+There is no iOS app. Open MediaShizu on a computer, choose **Settings › Connect a phone › Start connection**, then open
 the address in the phone's browser and enter the code. Both must be on the same Wi-Fi.
 
 <details>
@@ -157,9 +163,9 @@ Files go to `Downloads/MediaShizu`. To start it again: `cd mediashizu && sh term
 <summary><b>If something goes wrong</b></summary>
 
 - **A site suddenly stopped working:** close MediaShizu completely and start it again. On a computer yt-dlp is updated at every start. On Android the update is downloaded in the background, at most once a day, and used from the next start. If an update cannot start there, MediaShizu goes back to the previous one.
-- **Slow downloads:** set *Dosya başına bağlantı* to 16 under *Ayarlar › İndirme*.
-- **The phone gets warm or slow:** turn off *Shizu'yu 3B göster* under *Ayarlar › Shizu ve görünüm*.
-- **Not sure what is missing:** *Ayarlar › Sorun giderme › Denetle*, then *Raporu kopyala*.
+- **Slow downloads:** set *Connections per file* to 16 under *Settings › Downloads*.
+- **The phone gets warm or slow:** turn off *Show Shizu in 3D* under *Settings › Shizu and appearance*.
+- **Not sure what is missing:** *Settings › Troubleshooting › Run check*, then *Copy report*.
 
 </details>
 
@@ -180,7 +186,8 @@ MediaShizu is not affiliated with any site. You are responsible for what you dow
 <img src="docs/assets/readme/h-06.png" width="100%" alt="06 Privacy">
 
 - **No middle server.** Links go from your device to the site. The app has no account and no analytics.
-- **Update checks are the other connection.** On Android the app looks for a new yt-dlp on GitHub about once a day when you open it. On a computer and in Termux the start script checks Python packages with `pip` (PyPI by default) at every start. Like any connection, these show your IP address to those services; your links are not sent.
+- **Update checks are the other connection by default.** On Android the app looks for a new yt-dlp on GitHub about once a day when you open it. On a computer and in Termux the start script checks Python packages with `pip` (PyPI by default) at every start. Like any connection, these show your IP address to those services; your links are not sent.
+- **SponsorBlock only if you turn it on.** With *Skip sponsor segments*, YouTube downloads ask sponsor.ajay.app where the segments are. It sees your IP address and 4 characters of a hash of the video ID.
 - **Conversions stay on your device.**
 - **Only this device can control it.** The app listens on `127.0.0.1`. Phone access is off until you open it, needs an 8-character code and closes after 12 hours.
 - **Phone access is not encrypted.** Use it only on a home network you trust.
@@ -206,7 +213,8 @@ python -m unittest discover -s tests      # tests, no internet needed
 | `android/` | Android app and widget |
 | `tests/` | Automated tests |
 
-A push to `main` that touches the code runs the tests and builds the APK. It is published only if a private signing key
+Every pull request that touches the code runs the tests and builds the APK without publishing it. A push to `main` does
+the same, and the APK is then published only if a private signing key
 has been added to the repository ([`SECURITY.md`](SECURITY.md)). `android/test.keystore` is for your own test builds.
 
 <a id="documentation"></a>
@@ -238,4 +246,4 @@ package [youtubedl-android](https://github.com/yausername/youtubedl-android) and
 
 **Source code.** The source of a MediaShizu release is this repository at the tag of that release. The Python,
 FFmpeg and QuickJS files in the APK come unchanged from youtubedl-android 0.18.1. The full list is in
-[`LICENSE-3RDPARTY.md`](LICENSE-3RDPARTY.md), and the licence texts can also be read in the app under *Ayarlar*.
+[`LICENSE-3RDPARTY.md`](LICENSE-3RDPARTY.md), and the licence texts can also be read in the app under *Settings*.

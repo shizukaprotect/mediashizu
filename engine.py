@@ -28,7 +28,7 @@ from yt_dlp.utils import DownloadCancelled, DownloadError, download_range_func, 
 import parts
 import studio
 
-VERSION = "0.9.0"
+VERSION = "1.0.0"
 
 DATA_DIR = Path(os.environ.get("MEDIASHIZU_DATA") or Path.home() / ".mediashizu")
 IS_TERMUX = "com.termux" in os.environ.get("PREFIX", "")
@@ -42,6 +42,15 @@ MAX_HISTORY = 200
 MAX_ERRORS = 500
 MAX_FOLLOWS = 50
 MAX_FAVORITES = 500
+MAX_PRESETS = 20
+MAX_FORMATS = 60
+FORMAT_ID = re.compile(r"[A-Za-z0-9_.-]{1,80}")
+CODECS = (("avc", "H.264"), ("h264", "H.264"), ("hev", "H.265"), ("hvc", "H.265"), ("h265", "H.265"), ("av01", "AV1"), ("vp9", "VP9"), ("vp09", "VP9"),
+          ("vp8", "VP8"), ("vp08", "VP8"), ("mp4a", "AAC"), ("aac", "AAC"), ("opus", "Opus"), ("vorbis", "Vorbis"), ("mp3", "MP3"),
+          ("ec-3", "E-AC-3"), ("ac-3", "AC-3"), ("flac", "FLAC"))
+NAMES = ("title", "uploader-title", "date-title")
+FOLDERS = ("", "site", "uploader")
+MAX_LEAD = 50  # adın önüne eklenen bölüm; başlık da bu kadar kısalır, toplam uzunluk değişmez (bayt)
 KNOWN_FOR = 20 * 60  # çözülen bağlantı bu kadar saniye yeniden çözülmeden indirilir
 FOLLOW_SCAN = 1000  # takip edilen listede bakılan öğe sayısı
 FOLLOW_EVERY = 6 * 3600
@@ -50,7 +59,7 @@ BROWSERS = ("", "chrome", "firefox", "edge", "brave", "opera", "safari")
 ACTIVE = ("queued", "running", "processing")
 CONNECTIONS = (1, 4, 8, 16)
 # Eski veya elle değiştirilmiş kayıtlarda eksik olabilecek alanlar.
-JOB = {"item": None, "title": "Adsız", "thumb": "", "choice": "best", "clip": None, "group": "", "force": False, "subtitle": None,
+JOB = {"item": None, "title": "Adsız", "thumb": "", "choice": "best", "clip": None, "group": "", "force": False, "subtitle": None, "tags": None,
        "percent": 0, "speed": None, "eta": None, "size": None, "path": None, "error": None}
 JOB_TYPES = {"title": str, "thumb": str, "choice": str, "group": str, "path": str, "percent": (int, float), "size": (int, float),
              "created": (int, float), "rank": (int, float)}
@@ -83,6 +92,7 @@ class UserError(Exception):
 
 ERROR_HINTS = (
     (r"\bdrm\b", "Bu içerik DRM korumalı, indirilemez."),
+    (r"sponsorblock", "Sponsor bölümleri öğrenilemedi. Biraz sonra yeniden dene veya bu seçenek kapalıyken indir."),
     (r"unsupported url", "Bu site veya bağlantı desteklenmiyor."),
     (r"private", "Bu içerik gizli." + (" Erişimin varsa Ayarlar'dan çerez dosyanı ekle." if IS_ANDROID or IS_TERMUX else " Erişimin varsa Ayarlar'dan tarayıcı oturumunu seç.")),
     (r"not a bot|sign in|log ?in|login|cookies", "Site giriş istiyor. " + (
@@ -93,6 +103,7 @@ ERROR_HINTS = (
     (r"http error 403", "Site indirmeyi reddetti. MediaShizu'yu yeniden başlatıp güncelle, sonra tekrar dene."),
     (r"http error 404|video unavailable|has been removed", "İçerik bulunamadı veya kaldırılmış."),
     (parts.PAGE, "Site dosya yerine bir sayfa gönderdi. Bağlantının süresi dolmuş veya giriş gerekiyor olabilir."),
+    (r"requested format is not available", "Seçilen biçim bu bağlantıda yok. Bağlantıyı yeniden getirip başka bir biçim seç."),
     (r"no space left", "Diskte yer kalmadı."),
     (r"ffmpeg", "Dosya dönüştürülemedi (FFmpeg hatası)."),
     (r"timed out|getaddrinfo|name resolution|connection|network", "Bağlantı kurulamadı. İnternetini kontrol et."),
@@ -156,6 +167,82 @@ def is_private(url: str, resolve: bool = True) -> bool:
 def clean_text(value: object, most: int = 300) -> str:
     """Kaydedilemeyen yarım karakterleri atar; tek bir bozuk başlık arayüzü ve kaydı durdurmasın."""
     return str(value or "").encode("utf-8", "ignore").decode()[:most]
+
+
+def valid_choice(choice: object) -> str:
+    choice = str(choice)
+    if choice not in AUDIO_FORMATS and choice != "best" and not re.fullmatch(r"[1-9][0-9]{1,3}", choice):
+        raise UserError("Geçersiz kalite seçimi.")
+    return choice
+
+
+def codec_name(codec: object) -> str:
+    text = str(codec or "").lower()
+    if text in ("", "none"):
+        return ""
+    return next((name for start, name in CODECS if text.startswith(start)), clean_text(text.split(".")[0], 12))
+
+
+def list_formats(formats: list[dict], duration: object) -> dict:
+    """Sitenin sunduğu görüntü ve ses biçimleri, iyiden kötüye. Kimliği güvenle yazılamayanlar gösterilmez."""
+    number = lambda value: value if isinstance(value, (int, float)) and value > 0 else 0  # noqa: E731
+    video, audio = [], []
+    for fmt in formats:
+        key = str(fmt.get("format_id") or "")
+        silent, blind = fmt.get("acodec") == "none", fmt.get("vcodec") == "none"
+        if not FORMAT_ID.fullmatch(key) or fmt.get("has_drm") or (silent and blind):
+            continue
+        rate = number(fmt.get("tbr")) or number(fmt.get("abr"))
+        size = number(fmt.get("filesize")) or number(fmt.get("filesize_approx")) or rate * 125 * number(duration)
+        row = {"id": key, "ext": clean_text(fmt.get("ext"), 8), "size": int(size), "rate": round(rate)}
+        if blind:
+            audio.append(row | {"codec": codec_name(fmt.get("acodec")), "language": clean_text(fmt.get("language"), 20)})
+        else:
+            sides = [side for side in (number(fmt.get("width")), number(fmt.get("height"))) if side]
+            video.append(row | {"side": int(min(sides, default=0)), "fps": round(number(fmt.get("fps"))), "codec": codec_name(fmt.get("vcodec")),
+                                "hdr": str(fmt.get("dynamic_range") or "SDR") != "SDR", "sound": not silent})
+    video.sort(key=lambda row: (row["side"], row["fps"], row["rate"]), reverse=True)
+    audio.sort(key=lambda row: row["rate"], reverse=True)
+    return {"video": video[:MAX_FORMATS], "audio": audio[:MAX_FORMATS]}
+
+
+def safe_name(text: object, most: int = 200) -> str:
+    """Her sistemde geçerli tek bir klasör veya dosya adı parçası; hiçbir şey kalmazsa boş döner. Sınır bayt sayar."""
+    name = re.sub(r'[\x00-\x1f\x7f/\\:*?"<>|]', "_", sanitize_filename(clean_text(text))[:80])
+    name = name.encode("utf-8", "ignore")[:most].decode("utf-8", "ignore").strip(". ")
+    if re.fullmatch(r"(con|prn|aux|nul|com\d|lpt\d)(\..*)?", name, re.I):  # Windows'un ayırdığı adlar
+        name = f"_{name}"
+    return name
+
+
+def lead_of(info: dict, names: str) -> str:
+    """Seçilen düzene göre dosya adının önüne gelen bölüm; site bilgiyi vermediyse boştur."""
+    text = ""
+    if names == "uploader-title":
+        text = safe_name(info.get("uploader") or info.get("channel"), MAX_LEAD - 4)
+    elif names == "date-title":
+        day = re.fullmatch(r"([0-9]{4})([0-9]{2})([0-9]{2})", str(info.get("upload_date") or info.get("release_date") or ""))
+        text = "-".join(day.groups()) if day else ""
+    return f"{text} - " if text else ""
+
+
+def subfolder_of(info: dict, folders: str, url: str) -> str:
+    if folders == "uploader":
+        return safe_name(info.get("uploader") or info.get("channel"))
+    if folders == "site":
+        try:
+            host = urlsplit(str(info.get("webpage_url") or url)).hostname or ""
+        except ValueError:
+            host = ""
+        return safe_name(re.sub(r"^(www|m)\.", "", host.lower()))
+    return ""
+
+
+def name_examples() -> dict:
+    """Ayarlar'daki canlı örnek; {title} ve {uploader} yerine arayüz kendi dilinde örnek yazar."""
+    info = {"uploader": "{uploader}", "upload_date": "20260315", "webpage_url": "https://www.example.com/"}
+    return {"names": {kind: lead_of(info, kind) + "{title} (1080p) [abc123].mp4" for kind in NAMES},
+            "folders": {kind: subfolder_of(info, kind, "") for kind in FOLDERS}}
 
 
 def looks_like_playlist(path: object) -> bool:
@@ -258,6 +345,14 @@ def find_ffmpeg() -> str | None:
     return str(target)
 
 
+def has_probe(ffmpeg: str | None) -> bool:
+    """yt-dlp sponsor bölümlerini kesmek için ffprobe ister ve onu FFmpeg'in yanında arar."""
+    if not ffmpeg:
+        return False
+    path = Path(ffmpeg)
+    return any(path.with_name(name).is_file() for name in (path.name.replace("ffmpeg", "ffprobe"), "ffprobe", "ffprobe.exe"))
+
+
 class QuietLogger:
     def debug(self, message): pass
     def info(self, message): pass
@@ -282,8 +377,12 @@ class Engine:
             "lists": True,
             "wifi_only": False,
             "hours": "",
+            "names": "title",
+            "folders": "",
+            "sponsors": False,  # açıkken sponsor bölümleri kesilir, SponsorBlock hizmetine bağlanılır
         }
         self.follows: dict[str, dict] = {}
+        self.presets: dict[str, dict] = {}
         self.checking = threading.Lock()
         self.known: dict[str, tuple[float, dict]] = {}  # az önce çözülen bağlantılar
         self.startup = ""  # tanılama raporundaki açılış süreleri
@@ -295,8 +394,10 @@ class Engine:
         self.state_file = DATA_DIR / "state.json"
         self.cookie_file = DATA_DIR / "cookies.txt"
         self.backup_file = DATA_DIR / "state.bak"
+        self.private_done = 0  # açılıştan beri biten özel indirmeler; adları tutulmaz
         self.missing: tuple[float, set[str]] = (0, set())
         self.ffmpeg = find_ffmpeg()
+        self.probe = has_probe(self.ffmpeg)
         self.js = self._find_js()
         self._load()
         threading.Thread(target=self._watch, daemon=True).start()
@@ -353,8 +454,19 @@ class Engine:
         follows = {row["id"]: {"title": "Liste", "choice": "best", "added": 0, "error": None} | row | {"checked": row["checked"] if number(row.get("checked")) else 0}
                    for row in lists if named(row, "id", "url") and isinstance(row.get("seen"), list)}
         self.settings.update({k: v for k, v in state["settings"].items() if k in self.settings and type(v) is type(self.settings[k])})
-        self.jobs, self.follows = jobs, follows
-        if len(jobs) < len(rows) or len(follows) < len(lists):
+        for name, allowed in (("names", NAMES), ("folders", FOLDERS)):
+            if self.settings[name] not in allowed:
+                self.settings[name] = allowed[0]
+        saved, presets = state.get("presets") or [], {}
+        for row in saved if isinstance(saved, list) else []:
+            try:
+                fit = self._read_preset(row)
+                fit["default"] = fit["default"] and not any(other["default"] for other in presets.values())
+                presets[str(row["id"])] = {"id": str(row["id"])} | fit
+            except (UserError, KeyError, TypeError, AttributeError):
+                continue
+        self.jobs, self.follows, self.presets = jobs, follows, presets
+        if len(jobs) < len(rows) or len(follows) < len(lists) or len(presets) < len(saved):
             print("Kayıttaki bozuk girdiler atlandı.", file=sys.stderr)
             self._keep_damaged()
 
@@ -374,7 +486,8 @@ class Engine:
                 for old in ended[: max(0, len(ended) - most)]:
                     self._drop_temp(old)
                     del self.jobs[old["id"]]
-            payload = {"settings": self.settings, "jobs": list(self.jobs.values()), "follows": list(self.follows.values())}
+            payload = {"settings": self.settings, "jobs": list(self.jobs.values()), "follows": list(self.follows.values()),
+                       "presets": list(self.presets.values())}
             try:
                 temp = self.state_file.with_suffix(".tmp")
                 write_private(temp, json.dumps(payload))  # yarım kalmış emoji de yazılabilsin diye ASCII
@@ -383,6 +496,11 @@ class Engine:
                 temp.replace(self.state_file)
             except OSError as error:  # disk doluysa bile kuyruk işlemeye devam etmeli
                 print(f"Kayıt yazılamadı: {error}", file=sys.stderr)
+
+    def _save_twice(self) -> None:
+        """Yedek dosya bir önceki kaydı tutar; ikinci yazışta özel indirme oradan da çıkar."""
+        self._save()
+        self._save()
 
     def favorite(self, job_id: object, on: object) -> None:
         with self.lock:
@@ -411,9 +529,13 @@ class Engine:
                 "js": bool(self.js),
                 "waiting": self._must_wait(),
                 "follows": [{k: v for k, v in f.items() if k != "seen"} for f in self.follows.values()],
+                "presets": [dict(p) for p in self.presets.values()],
                 "cookies": self.cookie_summary(),
                 "settings": dict(self.settings),
+                "examples": name_examples(),
                 "ffmpeg": bool(self.ffmpeg),
+                "probe": self.probe,
+                "private_done": self.private_done,
                 "engine": yt_dlp.version.__version__,
             }
 
@@ -454,7 +576,14 @@ class Engine:
             if hours and (not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d", hours) or hours[:5] == hours[6:]):
                 raise UserError("Saat aralığını kontrol et. Başlangıç ve bitiş farklı olmalı.")
             new["hours"] = hours
-        for name in ("tags", "lists", "wifi_only"):
+        for name, allowed in (("names", NAMES), ("folders", FOLDERS)):
+            if name in data:
+                if data[name] not in allowed:
+                    raise UserError("Dosya adı veya klasör seçimi geçersiz.")
+                new[name] = data[name]
+        if data.get("sponsors") is True:
+            self._need_probe()
+        for name in ("tags", "lists", "wifi_only", "sponsors"):
             if name in data:
                 new[name] = bool(data[name])
         with self.lock:
@@ -522,7 +651,7 @@ class Engine:
             ("Bağlantı sayısı", str(self.settings["connections"]), True),
         ]
         with self.lock:
-            failed = [j for j in self.jobs.values() if j["status"] == "error"][-3:]
+            failed = [j for j in self.jobs.values() if j["status"] == "error" and not j.get("private")][-3:]
             names = [name for j in failed for name in (j["title"], sanitize_filename(j["title"])) if len(name) > 2]
         # Adresler, site kimlikleri, dosya yolları ve başlıklar rapora yazılmaz.
         paths = [str(p) for p in (self.settings["folder"], DATA_DIR, Path.home())]
@@ -633,16 +762,16 @@ class Engine:
         return f"{item['url']}#{item['item'] or ''}"
 
     def _check_choice(self, choice: object) -> str:
-        choice = str(choice)
-        if choice not in AUDIO_FORMATS and choice != "best" and not re.fullmatch(r"[1-9]\d{1,3}", choice):
-            raise UserError("Geçersiz kalite seçimi.")
+        choice = valid_choice(choice)
         if choice in AUDIO_FORMATS and not self.ffmpeg:
             raise UserError("Ses dönüştürmek için FFmpeg gerekiyor.")
         return choice
 
-    def follow(self, raw_url: object, choice: object) -> None:
+    def follow(self, raw_url: object, choice: object, subtitle: object = None, tags: object = None, sponsors: object = None) -> None:
         """Listeyi takibe alır. Şu an listede olanlar indirilmez, yalnızca sonradan eklenenler indirilir."""
         url, choice = clean_url(raw_url), self._check_choice(choice)
+        if subtitle and not SUBTITLE_CODE.fullmatch(str(subtitle)):
+            raise UserError("Altyazı dili geçersiz.")
         if any(f["url"] == url for f in self.follows.values()):
             raise UserError("Bu listeyi zaten takip ediyorsun.")
         if len(self.follows) >= MAX_FOLLOWS:
@@ -658,10 +787,57 @@ class Engine:
                 raise UserError("Bu listeyi zaten takip ediyorsun.")
             item = {
                 "id": uuid.uuid4().hex[:12], "url": url, "title": found["title"][:300], "choice": choice,
+                "subtitle": str(subtitle) if subtitle else None, "tags": tags if isinstance(tags, bool) else None,
+                "sponsors": sponsors if isinstance(sponsors, bool) else None,
                 "seen": [self._item_key(i) for i in found["items"]], "checked": time.time(), "added": 0, "error": None,
                 "full": len(found["items"]) >= FOLLOW_SCAN,
             }
             self.follows[item["id"]] = item
+            self._save()
+
+    def _need_probe(self) -> None:
+        if not self.probe:
+            raise UserError("Sponsor bölümlerini atlamak için ffprobe gerekiyor. FFmpeg'in tam sürümünü kur.")
+
+    # ---------- ön ayarlar ----------
+    @staticmethod
+    def _read_preset(data: dict) -> dict:
+        """Yalnızca bilinen seçimler saklanır; yt-dlp'ye serbest komut yazılamaz."""
+        name = " ".join(clean_text(data.get("name")).split())[:40].strip()
+        if not name:
+            raise UserError("Ön ayara bir ad ver.")
+        choice = valid_choice(data.get("choice"))
+        subtitle = str(data.get("subtitle") or "")
+        if subtitle and not SUBTITLE_CODE.fullmatch(subtitle):
+            raise UserError("Altyazı dili geçersiz.")
+        return {"name": name, "choice": choice, "subtitle": "" if choice in AUDIO_FORMATS else subtitle,
+                "tags": data.get("tags") is True, "sponsors": data.get("sponsors") is True, "default": data.get("default") is True}
+
+    def save_preset(self, data: dict) -> None:
+        """Yeni ön ayar ekler; "id" verilmişse onu değiştirir."""
+        preset = self._read_preset(data)
+        self._check_choice(preset["choice"])
+        if preset["sponsors"]:
+            self._need_probe()
+        with self.lock:
+            key = str(data.get("id") or "")
+            if key and key not in self.presets:
+                raise UserError("Bu ön ayar artık yok.")
+            if any(row["name"].casefold() == preset["name"].casefold() for other, row in self.presets.items() if other != key):
+                raise UserError("Bu adda bir ön ayar zaten var.")
+            if not key and len(self.presets) >= MAX_PRESETS:
+                raise UserError(f"En fazla {MAX_PRESETS} ön ayar olabilir.")
+            if preset["default"]:
+                for row in self.presets.values():
+                    row["default"] = False
+            key = key or uuid.uuid4().hex[:12]
+            self.presets[key] = {"id": key} | preset
+            self._save()
+
+    def remove_preset(self, preset_id: object) -> None:
+        with self.lock:
+            if not self.presets.pop(str(preset_id), None):
+                raise UserError("Bu ön ayar artık yok.")
             self._save()
 
     def unfollow(self, follow_id: object) -> None:
@@ -686,7 +862,7 @@ class Engine:
                 if self.follows.get(item["id"]) is not item:
                     raise UserError("Bu liste artık takipte değil.")
                 for start in range(0, len(fresh), MAX_PLAYLIST):
-                    self.add(fresh[start:start + MAX_PLAYLIST], item["choice"], group=item["title"])
+                    self.add(fresh[start:start + MAX_PLAYLIST], item["choice"], subtitle=item.get("subtitle"), group=item["title"], tags=item.get("tags"), sponsors=item.get("sponsors"))
             except UserError as error:
                 with self.lock:
                     item.update(checked=time.time(), error=str(error))
@@ -802,6 +978,7 @@ class Engine:
             "video": sorted(sizes, reverse=True),
             "sizes": {str(k): int(v) for k, v in sizes.items() if v},
             "has_video": has_video,
+            "formats": list_formats(formats, info.get("duration")) if self.ffmpeg else None,  # birleştirmek FFmpeg ister
             "subtitles": sorted(k for k in info.get("subtitles") or {} if SUBTITLE_CODE.fullmatch(k)),
             "has_list": bool(query.get("list")) and not whole_list,
         }
@@ -819,24 +996,37 @@ class Engine:
         return start or 0, end
 
     def add(self, items: object, choice: object, start: object = None, end: object = None, subtitle: object = None,
-            group: object = None, force: bool = False, public_only: bool = False) -> dict:
+            group: object = None, force: bool = False, public_only: bool = False, tags: object = None,
+            video: object = None, audio: object = None, sponsors: object = None, private: bool = False) -> dict:
+        """tags ve sponsors verilmezse Ayarlar'daki seçim geçerlidir. video ve audio, sitenin biçim kimlikleridir."""
         clip = self._clip(start, end)
+        if private and public_only:  # dosyaya yalnızca listeden ulaşabildiği için telefonun işine yaramaz
+            raise UserError("Özel indirme yalnızca MediaShizu'nun çalıştığı cihazda kullanılabilir.")
         if (clip or subtitle) and not self.ffmpeg:
             raise UserError("Kesit ve altyazı için FFmpeg gerekiyor.")
-        if (clip or subtitle) and (not isinstance(items, list) or len(items) != 1):
-            raise UserError("Kesit ve altyazı tek videoda kullanılabilir.")
+        if clip and (not isinstance(items, list) or len(items) != 1):
+            raise UserError("Kesit tek videoda kullanılabilir.")
         if clip and subtitle:
             raise UserError("Kesit alırken altyazı eklenemez.")
         if subtitle and not SUBTITLE_CODE.fullmatch(str(subtitle)):
             raise UserError("Altyazı dili geçersiz.")
         choice = self._check_choice(choice)
+        for key in (video, audio):
+            if key and (not isinstance(key, str) or not FORMAT_ID.fullmatch(key)):
+                raise UserError("Biçim seçimi geçersiz.")
+        if video or audio:
+            if not self.ffmpeg:
+                raise UserError("Bu işlem için FFmpeg gerekiyor.")
+            if not isinstance(items, list) or len(items) != 1:
+                raise UserError("Biçim tek videoda seçilebilir.")
+        skip = (sponsors if isinstance(sponsors, bool) else self.settings["sponsors"]) and not clip  # kesitte süreler tutmaz
+        if skip:
+            if public_only and not self.settings["sponsors"] and not any(p["sponsors"] for p in self.presets.values()):
+                raise UserError("Bu seçenek yalnızca MediaShizu'nun çalıştığı cihazda açılabilir.")
+            self._need_probe()
         if not isinstance(items, list) or not 1 <= len(items) <= MAX_PLAYLIST:
             raise UserError("İndirilecek bir şey seç.")
-        folder = ""
-        if group and self.settings["lists"]:  # klasör adı sınırı bayt sayar
-            folder = sanitize_filename(clean_text(group))[:80].encode("utf-8", "ignore")[:200].decode("utf-8", "ignore").strip(". ")
-            if re.fullmatch(r"(con|prn|aux|nul|com\d|lpt\d)(\..*)?", folder, re.I):  # Windows'un ayırdığı adlar
-                folder = f"_{folder}"
+        folder = safe_name(group) if group and self.settings["lists"] else ""
         wanted, fresh, repeated = [], 0, 0
         for item in items:
             if not isinstance(item, dict):
@@ -851,8 +1041,15 @@ class Engine:
                 "choice": choice,
                 "clip": list(clip) if clip else None,
                 "group": folder,
+                # Duraklatılmış indirme, ayar değişse de başladığı adla sürer.
+                "names": self.settings["names"],
+                "folders": "" if folder else self.settings["folders"],
                 "force": force,
                 "subtitle": str(subtitle) if subtitle else None,
+                "tags": tags if isinstance(tags, bool) else None,
+                "video": video if video and choice not in AUDIO_FORMATS else None,
+                "audio": audio or None,
+                "sponsors": skip,
                 "status": "queued",
                 "percent": 0,
                 "speed": None,
@@ -862,6 +1059,8 @@ class Engine:
                 "error": None,
                 "created": time.time(),
             }
+            if private:
+                job["private"] = True
             if public_only:
                 if is_private(job["url"]):
                     raise UserError(PRIVATE)
@@ -887,7 +1086,12 @@ class Engine:
 
     @staticmethod
     def _same_key(job: dict) -> tuple:
-        return job["url"], job["item"], job["choice"], str(job.get("clip")), job.get("subtitle")
+        return *Engine._content_key(job), job["choice"], str(job.get("clip")), bool(job.get("private"))
+
+    @staticmethod
+    def _content_key(job: dict) -> tuple:
+        """Bu alanları aynı olan indirmeler aynı dosyayı yeniler, farklı olanlar yan yana durur."""
+        return job["url"], job["item"], job.get("subtitle"), job.get("video"), job.get("audio"), bool(job.get("sponsors"))
 
     def _pump(self) -> None:
         with self.lock:
@@ -910,20 +1114,29 @@ class Engine:
             self._save()
         self._pump()
 
-    def _place(self, job: dict, ready: Path) -> str:
-        """Biten dosyayı hedef klasöre taşır. Aynı adlı dosya bu içeriğin eski kopyası değilse yanına numara koyar."""
+    def _place(self, job: dict, ready: Path, info: dict | None = None) -> str:
+        """Biten dosyayı seçilen adla hedef klasöre taşır. Aynı adlı dosya bu içeriğin eski kopyası değilse yanına numara koyar."""
+        info = info or {}
+        # Ad burada konur: geçici dosyaların adı hep aynı kaldığı için yarım indirmeler sürdürülebilir.
+        name = Path(lead_of(info, job.get("names", "")) + ready.name)
+        if place := subfolder_of(info, job.get("folders", ""), job["url"]):
+            try:
+                (Path(self.settings["folder"]) / place).mkdir(parents=True, exist_ok=True)
+                job["place"] = place
+            except OSError:  # aynı adda bir dosya olabilir; indirilen kaybolmasın, ana klasöre konur
+                job.pop("place", None)
         folder = self._home(job)
-        same = lambda other: (other["url"], other["item"], other.get("subtitle")) == (job["url"], job["item"], job.get("subtitle"))  # noqa: E731
+        same = lambda other: self._content_key(other) == self._content_key(job)  # noqa: E731
         with self.lock:
             others = [other for other in self.jobs.values() if other is not job and other["path"]]
             taken = {other["path"] for other in others if not same(other)}
             own = {other["path"] for other in others if same(other) and not other.get("tool")} | {job.get("old")}
             taken |= {other["placing"] for other in self.jobs.values() if other is not job and other.get("placing")}
-            number, target = 1, folder / ready.name
+            number, target = 1, folder / name
             # Listeden silinmiş indirmelerin ve kullanıcının dosyaları da ezilmez.
             while str(target) in taken or (target.exists() and str(target) not in own):
                 number += 1
-                target = folder / f"{ready.stem} ({number}){ready.suffix}"
+                target = folder / f"{name.stem} ({number}){name.suffix}"
             job["placing"] = str(target)
             self._save()  # taşırken kapanırsa yarım kopya sonraki açılışta silinir
         # Kopyalama yarıda kalırsa hedefte bozuk dosya durmasın.
@@ -937,7 +1150,7 @@ class Engine:
 
     def _home(self, job: dict) -> Path:
         folder = Path(self.settings["folder"])
-        return folder / job["group"] if job.get("group") else folder
+        return folder / (job.get("group") or job.get("place") or "")
 
     def _check_space(self, job: dict, left: int, total: int) -> None:
         """Birleştirme sırasında dosyanın ikinci bir kopyası oluştuğu için boyutun fazlası istenir."""
@@ -948,7 +1161,7 @@ class Engine:
 
     def _job_options(self, job: dict, temp: Path) -> dict:
         choice = job["choice"]
-        tags = self.settings["tags"] and bool(self.ffmpeg)
+        tags = (self.settings["tags"] if job.get("tags") is None else job["tags"]) and bool(self.ffmpeg)
         post: list[dict] = []
         options = self._base_options() | {
             "paths": {"home": str(temp / "bitti"), "temp": str(temp)},
@@ -957,7 +1170,7 @@ class Engine:
             "mediashizu_connections": self.settings["connections"],
             "updatetime": False,
             "postprocessors": post,
-            "postprocessor_args": {f"{name}+ffmpeg_i": studio.SAFE_EXTRAS for name in (
+            "postprocessor_args": {"modifychapters+ffmpeg_i": studio.SAFE_JOIN} | {f"{name}+ffmpeg_i": studio.SAFE_EXTRAS for name in (
                 "extractaudio", "merger", "metadata", "embedthumbnail", "embedsubtitle", "thumbnailsconvertor", "videoremuxer",
                 "fixupm3u8", "fixupm4a", "fixupstretched", "fixuptimestamp", "fixupduration", "fixupduplicatemoov")},
         }
@@ -965,12 +1178,15 @@ class Engine:
             options["overwrites"] = True
         if self.settings["limit"]:
             options["ratelimit"] = self.settings["limit"] * 1024 * 1024
+        # Kimlik tırnak içinde süzgeç olarak yazılır; "mp4" veya "best" adlı bir biçim yt-dlp'nin kısaltmasıyla karışmaz.
+        exact = lambda kind, key: f"{kind}[format_id='{key}']"  # noqa: E731
+        video, audio = job.get("video"), job.get("audio")
         # Tek içerik beklenen adres liste çıkarsa hepsi değil, yalnızca ilki iner.
         options["playlist_items"] = str(job["item"] or 1)
         if choice in AUDIO_FORMATS:
             codec, bitrate = AUDIO_FORMATS[choice]
             label = f"{bitrate}k" if bitrate else "ses"
-            options["format"] = "ba[ext=m4a]/ba/b" if codec == "m4a" else "ba/b"
+            options["format"] = exact("ba", audio) if audio else "ba[ext=m4a]/ba/b" if codec == "m4a" else "ba/b"
             post.append({"key": "FFmpegExtractAudio", "preferredcodec": codec, "preferredquality": bitrate})
             if tags:
                 options["writethumbnail"] = True
@@ -982,6 +1198,10 @@ class Engine:
         else:
             label = "%(height&{}p|video)s"
             options["format"] = "bv*+ba/b" if self.ffmpeg else "b"
+            if video:  # görüntünün kendi sesi varsa yt-dlp ikinci sesi eklemez
+                options["format"] = f"{exact('bv*', video)}+{exact('ba', audio)}" if audio else f"{exact('bv*', video)}+ba/{exact('bv*', video)}"
+            elif audio:
+                options["format"] = f"bv+{exact('ba', audio)}"
             # "res:1080" üst sınırdır; eşitlikte her cihazda açılan H.264 + AAC seçilir.
             options["format_sort"] = ["res" if choice == "best" else f"res:{choice}", "fps", "vcodec:h264", "acodec:aac"]
             # Site ses kodeğini bildirmediğinde yt-dlp MKV seçer; MP4 daha çok cihazda açılır.
@@ -991,6 +1211,12 @@ class Engine:
             if job.get("subtitle"):
                 options.update(writesubtitles=True, subtitleslangs=[re.escape(job["subtitle"])])
                 post.append({"key": "FFmpegEmbedSubtitle"})
+        if job.get("sponsors") and not job.get("clip"):
+            # Bölümler inmeden önce sorulur, dosya hazır olunca kesilir: altyazıdan sonra, etiketlerden önce.
+            order = ["FFmpegExtractAudio", "FFmpegEmbedSubtitle", "ModifyChapters"]
+            post.append({"key": "ModifyChapters", "remove_sponsor_segments": ["sponsor"]})
+            post.sort(key=lambda step: order.index(step["key"]) if step["key"] in order else len(order))
+            post.insert(0, {"key": "SponsorBlock", "categories": ["sponsor"], "when": "after_filter"})
         if job.get("clip"):
             start, end = job["clip"]
             options["download_ranges"] = download_range_func([], [(start, float("inf") if end is None else end)])
@@ -998,7 +1224,9 @@ class Engine:
             label += f", {start:g}-{'son' if end is None else format(end, 'g')} sn"
         if IS_ANDROID:
             options["windowsfilenames"] = True  # ortak depolama : ? * gibi karakterleri kabul etmez
-        options["outtmpl"] = {"default": f"%(title).150B ({label}) [%(id).40B].%(ext)s"}
+        # Önüne bölüm eklenecekse başlık o kadar kısalır.
+        most = 150 - (MAX_LEAD if job.get("names", "title") != "title" else 0)
+        options["outtmpl"] = {"default": f"%(title).{most}B ({label}) [%(id).40B].%(ext)s"}
         return options
 
     def _run(self, job: dict) -> None:
@@ -1042,7 +1270,7 @@ class Engine:
 
         def on_post(event: dict) -> None:
             check()
-            if event["status"] == "started" and event.get("postprocessor") != "ThumbnailsConvertor":
+            if event["status"] == "started" and event.get("postprocessor") not in ("ThumbnailsConvertor", "SponsorBlock"):
                 with self.lock:
                     job.update(status="processing", speed=None, eta=None)
 
@@ -1062,10 +1290,13 @@ class Engine:
             ready = files[0].get("filepath") if files else None
             if not ready or not os.path.exists(ready):
                 raise UserError("İndirme bitti ama dosya oluşmadı.")
-            path = self._place(job, Path(ready))
+            path = self._place(job, Path(ready), info)
             with self.lock:
                 job.update(status="done", percent=100, path=path, size=os.path.getsize(path), error=None, detail=None)
                 job.pop("old", None)
+                if job.get("private"):
+                    self.jobs.pop(job["id"], None)
+                    self.private_done += 1
             self._drop_temp(job)
         except (DownloadCancelled, studio.Stopped):
             with self.lock:
@@ -1076,7 +1307,8 @@ class Engine:
                     job.update(status="paused" if job["id"] in self.cancelled else "queued")
                 else:
                     job.update(status="error", error=explain(error), detail=raw_text(error)[:2000])
-                    print(f"İndirme hatası: {raw_text(error)[:300]}", file=sys.stderr)
+                    if not job.get("private"):  # Windows'ta bu satırlar günlük dosyasına yazılır
+                        print(f"İndirme hatası: {raw_text(error)[:300]}", file=sys.stderr)
         finally:
             # Yarım parçalar durur; "Devam et" kaldığı yerden sürdürür.
             with self.lock:
@@ -1085,7 +1317,7 @@ class Engine:
                 job.update(speed=None, eta=None)
                 self.cancelled.discard(job["id"])
                 self.held.discard(job["id"])
-                self._save()
+                self._save_twice() if job.get("private") else self._save()
             self._pump()
 
     # ---------- atölye ----------
@@ -1107,7 +1339,7 @@ class Engine:
         job = {
             "id": uuid.uuid4().hex[:12], "url": source["url"], "item": source["item"], "title": source["title"],
             "thumb": source["thumb"], "choice": f"{tool}-{value}-{start:g}", "clip": None, "subtitle": None,
-            "group": source.get("group") or "", "tool": tool, "label": label, "source": path,
+            "group": source.get("group") or "", "place": source.get("place") or "", "tool": tool, "label": label, "source": path,
             "start": start, "value": value, "status": "queued", "percent": 0, "speed": None, "eta": None, "size": None,
             "path": None, "error": None, "created": time.time(),
         }
@@ -1204,7 +1436,7 @@ class Engine:
                 raise UserError("Önce indirmeyi duraklat.")
             del self.jobs[job["id"]]
             self._drop_temp(job)
-            self._save()
+            self._save_twice() if job.get("private") else self._save()
 
     def pause_all(self) -> None:
         with self.lock:
@@ -1245,8 +1477,9 @@ class Engine:
                 "active": len(active),
                 "percent": int(sum(j["percent"] for j in active) / len(active)) if active else 0,
                 "speed": sum(j["speed"] or 0 for j in active),
-                "title": active[0]["title"] if active else "",
-                "finished": {j["id"]: [j["status"], j["title"]] for j in self.jobs.values() if j["status"] in ("done", "error")},
+                "title": ("MediaShizu" if active[0].get("private") else active[0]["title"]) if active else "",
+                "finished": {j["id"]: [j["status"], "" if j.get("private") else j["title"]] for j in self.jobs.values() if j["status"] in ("done", "error")}
+                | {f"private-{number}": ["done", ""] for number in range(self.private_done)},
             }
 
     def clear(self) -> None:
