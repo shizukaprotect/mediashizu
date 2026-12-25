@@ -4,6 +4,8 @@
 
 ### Sponsor bölümleri
 
+- FFmpeg ile ffprobe bilgisayarda ayrı klasörlerdeyse de sponsor bölümleri atlanabilir. Eskiden ffprobe kurulu olduğu halde bulunamıyordu.
+
 ### Altyazı
 
 ### Dil
