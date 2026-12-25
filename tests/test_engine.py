@@ -744,6 +744,104 @@ class EngineTest(unittest.TestCase):
         del jobs[0]["tags"]  # eski kayıt
         self.assertEqual(self.engine._job_options(jobs[0], ROOT / "is")["postprocessors"], [])
 
+    # ---------- dosya adları ----------
+    INFO = {"uploader": "Örnek / Kanal: \"1\"", "upload_date": "20260315", "webpage_url": "https://www.example.com:8080/izle?v=1"}
+
+    def ready(self, job, name="Başlık (1080p) [abc].mp4"):
+        path = engine.DATA_DIR / "temp" / job["id"] / "bitti" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(job["id"].encode())
+        return path
+
+    def place(self, job, info=None, **kwargs):
+        self.engine._home(job).mkdir(parents=True, exist_ok=True)
+        job.update(status="done", path=self.engine._place(job, self.ready(job, **kwargs), self.INFO if info is None else info))
+        job.pop("placing", None)
+        return Path(job["path"]).relative_to(ROOT / "indirilen").as_posix()
+
+    def test_file_names_follow_the_setting(self):
+        self.asleep()
+        wanted = {("title", ""): "Başlık (1080p) [abc].mp4", ("date-title", "site"): "example.com/2026-03-15 - Başlık (1080p) [abc].mp4"}
+        for (names, folders), path in wanted.items():
+            self.engine.update_settings({"names": names, "folders": folders})
+            self.add(f"{names}.mp4")
+            self.assertEqual(self.place(list(self.engine.jobs.values())[-1]), path)
+        self.engine.update_settings({"names": "uploader-title", "folders": "uploader"})
+        self.add("u.mp4")
+        path = self.place(list(self.engine.jobs.values())[-1])
+        self.assertRegex(path, r'^Örnek [^/:"]+ Kanal[^/:"]+/Örnek [^/:"]+ - Başlık \(1080p\) \[abc\]\.mp4$')
+        self.add("bos.mp4")  # site bilgi vermediyse yalnızca başlık
+        self.assertEqual(self.place(list(self.engine.jobs.values())[-1], {}), "Başlık (1080p) [abc] (2).mp4")
+        self.add("liste.mp4", group="Yaz")  # listenin kendi klasörü önce gelir
+        self.assertRegex(self.place(list(self.engine.jobs.values())[-1]), "^Yaz/Örnek")
+        for bad in ({"names": "%(id)s"}, {"names": None}, {"folders": "../x"}, {"folders": ["site"]}):
+            with self.assertRaises(engine.UserError):
+                self.engine.update_settings(bad)
+        self.engine._save()
+        state = json.loads(self.engine.state_file.read_text())
+        self.assertEqual(engine.Engine().settings["names"], "uploader-title")
+        state["settings"].update(names="../../x", folders="{}")
+        self.engine.state_file.write_text(json.dumps(state))
+        self.assertEqual([engine.Engine().settings[k] for k in ("names", "folders")], ["title", ""])
+
+    def test_odd_names_stay_in_the_folder(self):
+        for text in ("..", "../../kacis", "/etc/passwd", "C:\\Windows", "a\x00b\nc", ". . .", "CON", "nul.txt", "🎵" * 90, "x" * 500, "\ud800", "", None, 5):
+            name = engine.safe_name(text, 46)
+            self.assertNotRegex(name, r'[/\\:*?"<>|\x00-\x1f]|^\.|[. ]$|^(CON|nul)\b', repr(text))
+            self.assertLessEqual(len(name.encode()), 47)
+            lead = engine.lead_of({"uploader": text}, "uploader-title")
+            self.assertLessEqual(len(lead.encode()), engine.MAX_LEAD)
+            for folders in engine.FOLDERS:
+                self.assertNotIn("/", engine.subfolder_of({"uploader": text, "webpage_url": text}, folders, "http://[bozuk"))
+        self.assertEqual(engine.subfolder_of({}, "site", "https://ad:parola@m.example.com/x"), "example.com")
+
+    def test_name_setting_does_not_disturb_waiting_downloads(self):
+        self.asleep()
+        self.add("1.mp4")
+        job = next(iter(self.engine.jobs.values()))
+        before = self.engine._job_options(job, ROOT / "is")["outtmpl"]
+        self.assertIn("%(title).150B", before["default"])
+        self.engine.update_settings({"names": "uploader-title", "folders": "site"})
+        self.assertEqual(self.engine._job_options(job, ROOT / "is")["outtmpl"], before)
+        self.assertEqual(self.place(job), "Başlık (1080p) [abc].mp4")
+        Path(job["path"]).unlink()
+        for key in ("names", "folders"):  # eski sürümün kaydı
+            del job[key]
+        self.assertEqual(self.engine._job_options(job, ROOT / "is")["outtmpl"], before)
+        self.assertEqual(self.place(job), "Başlık (1080p) [abc].mp4")
+        self.add("2.mp4")
+        self.assertIn("%(title).100B", self.engine._job_options(list(self.engine.jobs.values())[-1], ROOT / "is")["outtmpl"]["default"])
+
+    def test_named_files_are_replaced_and_numbered(self):
+        self.asleep()
+        self.engine.update_settings({"names": "uploader-title", "folders": "site"})
+        self.add("1.mp4")
+        first = next(iter(self.engine.jobs.values()))
+        path = self.place(first)
+        self.assertEqual(self.add("1.mp4")["repeated"], 1)
+        self.add("2.mp4")  # aynı adlı başka içerik
+        self.assertIn(" (2).mp4", self.place(list(self.engine.jobs.values())[-1]))
+        self.add("1.mp4", force=True)
+        again = list(self.engine.jobs.values())[-1]
+        self.assertEqual(self.place(again), path)
+        self.assertEqual(Path(again["path"]).read_text(), again["id"])
+        self.engine.settings["folders"] = "uploader"
+        self.add("3.mp4")
+        (ROOT / "indirilen" / engine.safe_name(self.INFO["uploader"])).write_text("dosya")  # klasör açılamıyor
+        self.assertNotIn("/", self.place(list(self.engine.jobs.values())[-1]))
+        self.assertFalse(list((ROOT / "indirilen").rglob("*.part")))
+        self.add("4.mp4")  # taşınamazsa hazır dosya adıyla durur, "Yeniden dene" baştan indirmez
+        job = list(self.engine.jobs.values())[-1]
+        with mock.patch.object(engine.shutil, "move", side_effect=OSError(28, "No space left on device")), self.assertRaises(OSError):
+            self.place(job)
+        self.assertTrue((engine.DATA_DIR / "temp" / job["id"] / "bitti" / "Başlık (1080p) [abc].mp4").exists())
+
+    def test_example_shows_every_choice(self):
+        shown = self.engine.snapshot()["examples"]
+        self.assertEqual((set(shown["names"]), set(shown["folders"])), (set(engine.NAMES), set(engine.FOLDERS)))
+        self.assertEqual(shown["names"]["uploader-title"], "{uploader} - {title} (1080p) [abc123].mp4")
+        self.assertEqual(shown["folders"], {"": "", "site": "example.com", "uploader": "{uploader}"})
+
     def test_followed_list_keeps_its_choices(self):
         self.asleep()
         entries = ["1.mp4"]

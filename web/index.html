@@ -161,11 +161,16 @@
       <div class="panel flush groups">
         <a class="go" href="#telefon"><svg><use href="#i-phone"/></svg><span data-t="phone.title">Telefon bağla<small data-t="set.phone-note">Aynı Wi-Fi'daki telefondan kullan</small></span><svg><use href="#i-next"/></svg></a>
         <details class="group">
-          <summary><svg><use href="#i-down"/></svg><span data-t="set.download">İndirme<small data-t="set.download-note">Ön ayarlar, etiket, hız, takip edilen listeler</small></span></summary>
+          <summary><svg><use href="#i-down"/></svg><span data-t="set.download">İndirme<small data-t="set.download-note">Ön ayarlar, dosya adı, hız, takip edilen listeler</small></span></summary>
           <div>
         <a class="go plain" href="#onayar"><span data-t="preset.title">Ön ayarlar</span><svg><use href="#i-next"/></svg></a>
         <label class="switch"><input name="tags" type="checkbox" role="switch"><span data-t="set.tags">Dosyaya başlık, sanatçı ve kapak ekle</span></label>
         <label class="switch"><input name="lists" type="checkbox" role="switch"><span data-t="set.lists">Listeleri kendi klasörüne indir</span></label>
+        <label><span class="tag" data-t="set.names">Dosya adı</span>
+          <select name="names"><option value="title" data-t="set.names-title">Başlık</option><option value="uploader-title" data-t="set.names-uploader">Yükleyen - Başlık</option><option value="date-title" data-t="set.names-date">Tarih - Başlık</option></select></label>
+        <label><span class="tag" data-t="set.folders">Alt klasör</span>
+          <select name="folders" aria-describedby="name-example"><option value="" data-t="set.folders-none">Kullanma</option><option value="site" data-t="set.folders-site">Siteye göre</option><option value="uploader" data-t="set.folders-uploader">Yükleyene göre</option></select>
+          <small id="name-example" role="status"></small><small data-t="set.names-note">Bundan sonra eklenen indirmelerde geçerlidir. Kendi klasörüne inen listelere alt klasör açılmaz.</small></label>
           <label class="switch"><input name="timed" type="checkbox" role="switch"><span data-t="set.timed">Yalnızca belirli saatlerde indir</span></label>
           <div id="hours" hidden>
             <label><span class="tag" data-t="set.from">Başlangıç</span><input name="from" type="time" value="01:00"></label>

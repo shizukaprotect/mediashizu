@@ -137,6 +137,7 @@ input[type=time] { width: 100%; min-height: 48px; padding: 0 16px; border: 1px s
 .group > summary::-webkit-details-marker { display: none; }
 .group > summary::after { content: "+"; width: 20px; text-align: center; font: 20px var(--mono); color: var(--muted); }
 .group[open] > summary::after { content: "\2212"; }
+#name-example { color: var(--ink); overflow-wrap: anywhere; }
 .group .switch { min-height: 44px; }
 .group > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 8px 20px 24px; }
 .group .save-row, .group [role=alert] { margin-top: 0; }

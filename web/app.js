@@ -36,6 +36,7 @@ function changeLanguage() {
   applyLanguage();
   $("language").querySelector(`[value="${languageChoice()}"]`).checked = true;
   showRates();
+  showNameExample();
   renderQuick();
   showMessage();
   for (const id of ["jobs", "recent-jobs"]) $(id).replaceChildren(); // satırlar yeni dilde baştan kurulur
@@ -1447,9 +1448,18 @@ $("diagnose").onclick = attempt(async () => {
 $("copy-diagnostics").onclick = () => copy(report);
 $("open-folder").onclick = attempt(() => (window.MediaShizuApp ? MediaShizuApp.openDownloads() : api("reveal", {})));
 
+/** Seçilen ad ve klasör düzenini gösterir; kalıbı motorun kendisi üretir. */
+function showNameExample() {
+  const { names, folders } = $("settings-form").elements, { examples } = state;
+  if (!examples) return;
+  const path = [examples.folders[folders.value], examples.names[names.value]].filter(Boolean).join("/");
+  $("name-example").textContent = t("set.example", { path: fill(path, { title: t("set.example-title"), uploader: t("set.example-uploader") }) });
+}
+for (const name of ["names", "folders"]) $("settings-form").elements[name].addEventListener("change", showNameExample);
+
 function fillSettings() {
   const form = $("settings-form").elements;
-  const { folder, parallel, browser, tags, limit, connections, lists, wifi_only, hours } = state.settings;
+  const { folder, parallel, browser, tags, limit, connections, lists, wifi_only, hours, names, folders } = state.settings;
   form.folder.value = folder || "";
   form.parallel.value = parallel || 2;
   form.browser.value = browser || "";
@@ -1457,6 +1467,9 @@ function fillSettings() {
   form.connections.value = connections || 8;
   form.tags.checked = Boolean(tags);
   form.lists.checked = Boolean(lists);
+  form.names.value = names || "title";
+  form.folders.value = folders || "";
+  showNameExample();
   form.wifi_only.checked = Boolean(wifi_only);
   form.timed.checked = Boolean(hours);
   if (hours) [form.from.value, form.until.value] = hours.split("-");
@@ -1475,7 +1488,7 @@ $("settings-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.target.elements;
   try {
-    await api("settings", { folder: form.folder.value, parallel: form.parallel.value, browser: form.browser.value, limit: form.limit.value, connections: form.connections.value, lists: form.lists.checked, wifi_only: form.wifi_only.checked,
+    await api("settings", { folder: form.folder.value, parallel: form.parallel.value, browser: form.browser.value, limit: form.limit.value, connections: form.connections.value, lists: form.lists.checked, names: form.names.value, folders: form.folders.value, wifi_only: form.wifi_only.checked,
       hours: form.timed.checked ? `${form.from.value}-${form.until.value}` : "", tags: form.tags.checked });
     await refreshState();
     fillSettings();
