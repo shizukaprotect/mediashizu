@@ -39,7 +39,7 @@ function changeLanguage() {
   renderQuick();
   showMessage();
   for (const id of ["jobs", "recent-jobs"]) $(id).replaceChildren(); // satırlar yeni dilde baştan kurulur
-  $("follows").dataset.key = "";
+  $("follows").dataset.key = $("presets").dataset.key = "";
   $("diagnostics").hidden = $("copy-diagnostics").hidden = true;
   if (!$("result").hidden) showResult(found);
   attempt(refreshState)();
@@ -53,7 +53,7 @@ $("theme").addEventListener("change", (event) => { storage(event.target.value); 
 applyTheme();
 
 function showPage() {
-  const local = ["takip", "telefon", "ayarlar"];
+  const local = ["takip", "onayar", "telefon", "ayarlar"];
   let name = location.hash.slice(1);
   if (!["indir", "liste", ...local].includes(name) || (state.remote && local.includes(name))) name = "indir";
   document.querySelectorAll(".page").forEach((page) => { page.hidden = page.id !== name; });
@@ -63,7 +63,7 @@ function showPage() {
   });
   document.body.dataset.page = name;
   closeMenu();
-  if (name === "takip" || name === "telefon") document.querySelector('.bar nav a[href="#ayarlar"]').setAttribute("aria-current", "page");
+  if (["takip", "onayar", "telefon"].includes(name)) document.querySelector('.bar nav a[href="#ayarlar"]').setAttribute("aria-current", "page");
   if (name === "ayarlar" && $("save-bar").hidden) fillSettings(); // kaydedilmemiş değişiklik kaybolmasın
   if (name === "liste") render();
   if (name === "indir" && matchMedia("(pointer: fine)").matches) $("url").focus({ preventScroll: true });
@@ -219,19 +219,98 @@ function choiceGroup(title, options, checked) {
         name, note ? el("small", { textContent: typeof note === "function" ? note() : note }) : ""))));
 }
 
+// ---------- ön ayarlar ----------
+const HEIGHTS = ["2160", "1440", "1080", "720", "480", "360"];
+const SUBTITLES = ["tr", "en", "de", "fr", "es", "it", "pt", "ru", "uk", "ar", "fa", "hi", "id", "ja", "ko", "zh", "az", "nl", "pl"];
+const presets = () => state.presets || [];
+const defaultPreset = () => presets().find((preset) => preset.default);
+function languageName(code) {
+  try { return new Intl.DisplayNames([locale()], { type: "language", fallback: "code" }).of(code); } catch { return code; }
+}
+/** Altyazı dili kutusu; bilinen dillerin dışında saklanmış bir seçim de listede görünür. */
+function subtitleSelect(select, codes, chosen = "") {
+  if (chosen && !codes.includes(chosen)) codes = [...codes, chosen];
+  select.replaceChildren(el("option", { value: "", textContent: t("result.no-subtitles") }),
+    ...codes.map((code) => el("option", { value: code, textContent: languageName(code) })));
+  select.value = chosen;
+  return select;
+}
+/** Seçimin isteğe yazılan bölümü; ses indirilirken altyazı eklenmez. */
+const presetRequest = ({ choice, subtitle, tags }) => ({ choice, subtitle: AUDIO_NAMES[choice] ? null : subtitle || null, tags });
+let editedPreset = "";
+function openPreset(preset, title = "preset.edit") {
+  const form = $("preset-form").elements;
+  editedPreset = preset.id || "";
+  $("preset-title").textContent = t(title);
+  const qualities = ["best", ...HEIGHTS];
+  if (!AUDIO_NAMES[preset.choice] && !qualities.includes(preset.choice)) qualities.push(preset.choice);
+  form.choice.replaceChildren(...[...qualities, ...Object.keys(AUDIO_NAMES)].map((value) => el("option", { value, textContent: qualityName(value) })));
+  form.choice.value = preset.choice;
+  subtitleSelect(form.subtitle, SUBTITLES, preset.subtitle || "");
+  form.name.value = preset.name || "";
+  form.tags.checked = Boolean(preset.tags);
+  form.default.checked = Boolean(preset.default);
+  $("preset-subtitle").hidden = Boolean(AUDIO_NAMES[preset.choice]);
+  $("preset-error").hidden = true;
+  $("preset").showModal();
+}
+$("preset-form").elements.choice.onchange = ({ target }) => { $("preset-subtitle").hidden = Boolean(AUDIO_NAMES[target.value]); };
+$("preset-cancel").onclick = () => $("preset").close();
+$("preset-new").onclick = () => openPreset({ choice: remember("choice") || "1080", tags: state.settings.tags }, "preset.new");
+$("preset-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.target.elements;
+  try {
+    await api("preset", { id: editedPreset, name: form.name.value, choice: form.choice.value, subtitle: form.subtitle.value, tags: form.tags.checked, default: form.default.checked });
+    $("preset").close();
+    toast(t("preset.saved"), form.name.value.trim());
+    await refreshState();
+  } catch (error) {
+    $("preset-error").textContent = error.message;
+    $("preset-error").hidden = false;
+  }
+});
+function renderPresets() {
+  const key = JSON.stringify(presets());
+  if ($("presets").dataset.key === key) return;
+  $("presets").dataset.key = key;
+  $("no-presets").hidden = presets().length > 0;
+  renderQuick();
+  drawChips();
+  $("presets").replaceChildren(...presets().map((preset) => {
+    const button = (label, onclick) => el("button", { className: "ghost", textContent: t(label), "aria-label": t("common.for", { label: t(label), title: preset.name }), onclick });
+    const facts = [qualityName(preset.choice), preset.subtitle ? t("preset.subtitle-info", { language: languageName(preset.subtitle) }) : "",
+      preset.tags ? t("preset.tags-info") : "", preset.default ? t("preset.default-info") : ""];
+    return el("li", { className: "follow" },
+      el("div", {}, el("p", { className: "job-title", textContent: preset.name }), el("p", { className: "job-info", textContent: facts.filter(Boolean).join(" · ") })),
+      button("preset.change", () => openPreset(preset)),
+      button("job.remove", attempt(async () => {
+        if (!await ask(t("job.remove"), t("preset.remove-text", { name: preset.name }), [["yes", t("job.remove"), "outline danger"]])) return;
+        await api("preset-remove", { id: preset.id });
+        await refreshState();
+      })));
+  }));
+}
+
+let drawChips = () => {}; // sonuç açıkken eklenen ön ayar da düğme olur
 let found = null; // gösterilen sonuç, dil değişince yeniden çizilir
 function showResult(data) {
   found = data;
   const box = $("result");
   const isList = data.kind === "list";
   const hasVideo = isList || data.has_video;
-  const levels = data.video.map((level) => [level, level + "p", isList ? t("result.up-to") : bytes(data.sizes[level])]);
+  // Listedeki kaliteler üst sınırdır; ön ayarın daha yüksek sınırı da seçilebilmeli.
+  const heights = isList ? [...new Set([...data.video, ...presets().map((preset) => Number(preset.choice)).filter(Boolean)])].sort((a, b) => b - a) : data.video;
+  const levels = heights.map((level) => [level, level + "p", isList ? t("result.up-to") : bytes(data.sizes[level])]);
   const video = [["best", t("quality.best"), ""], ...levels];
-  // Son seçilen kalite; bu videoda yoksa ona en yakın alt kalite seçilir.
-  const last = remember("choice");
-  let preferred = !hasVideo ? "mp3-320" : data.video.includes(1080) ? 1080 : "best";
-  if (AUDIO_NAMES[last] || (last === "best" && hasVideo)) preferred = last;
-  else if (Number(last) && hasVideo) preferred = data.video.find((level) => level <= Number(last)) ?? "best";
+  // İstenen kalite bu videoda yoksa ona en yakın alt kalite seçilir.
+  const closest = (wanted) => {
+    if (AUDIO_NAMES[wanted] || (wanted === "best" && hasVideo)) return wanted;
+    if (Number(wanted) && hasVideo) return heights.find((level) => level <= Number(wanted)) ?? "best";
+    return !hasVideo ? "mp3-320" : heights.includes(1080) ? 1080 : "best";
+  };
+  let picked = defaultPreset(); // seçili ön ayar
+  const preferred = closest((picked || {}).choice ?? remember("choice"));
   const checks = [];
 
   const facts = isList
@@ -265,6 +344,8 @@ function showResult(data) {
     box.append(el("ul", { className: "items" }, el("li", {}, el("label", {}, all, el("span", { textContent: t("result.select-all") }))), ...rows));
     refresh();
   }
+  const chips = el("div", { className: "chips" }), chipRow = el("fieldset", {}, el("legend", { textContent: t("result.presets") }), chips);
+  box.append(chipRow);
   if (hasVideo) box.append(choiceGroup(t("result.video"), video, preferred));
   box.append(choiceGroup(t("result.audio"), AUDIO, preferred));
 
@@ -278,26 +359,59 @@ function showResult(data) {
       fields.push(field(t("result.clip-start"), extra.start), field(t("result.clip-end"), extra.end));
     }
     if (hasVideo && data.subtitles.length) {
-      const names = new Intl.DisplayNames([locale()], { type: "language", fallback: "code" });
-      const label = (code) => { try { return names.of(code); } catch { return code; } };
-      extra.subtitle = el("select", {}, el("option", { value: "", textContent: t("result.no-subtitles") }),
-        ...data.subtitles.map((code) => el("option", { value: code, textContent: label(code) })));
+      extra.subtitle = subtitleSelect(el("select"), data.subtitles);
       fields.push(field(t("result.subtitles"), extra.subtitle));
     }
     box.append(el("details", { className: "extras" }, el("summary", { textContent: t("result.extras") }), el("div", {}, ...fields)));
+  }
+
+  const toggle = (label, checked) => {
+    const input = el("input", { type: "checkbox", role: "switch", checked: Boolean(checked) });
+    return [input, el("label", { className: "switch" }, input, el("span", { textContent: t(label) }))];
+  };
+  const [tags, tagsRow] = toggle("set.tags", state.settings.tags);
+  if (isList) extra.subtitle = subtitleSelect(el("select"), SUBTITLES);
+  const chosen = () => box.querySelector("[name=choice]:checked").value;
+  // Ayarlar'dakiyle aynı olan seçim gönderilmez; bağlı telefon ayarları bilmez.
+  const decide = (input, setting) => (picked ? input.checked : state.remote || input.checked === Boolean(setting) ? null : input.checked);
+  const selection = () => ({ ...presetRequest({ choice: chosen(), subtitle: extra.subtitle?.value }), tags: decide(tags, state.settings.tags) });
+  const mark = (id) => { for (const chip of chips.children) chip.setAttribute("aria-pressed", String(chip.value === id)); };
+  drawChips = () => {
+    const pressed = chips.querySelector("[aria-pressed=true]")?.value;
+    chips.replaceChildren(...presets().map((preset) => el("button", { type: "button", className: "outline", value: preset.id, textContent: preset.name, onclick: () => pick(preset) })));
+    chipRow.hidden = !chips.children.length;
+    mark(pressed);
+  };
+  box.onchange = () => mark(); // elle değiştirilen seçim artık ön ayarın aynısı değildir
+  function pick(preset) {
+    picked = preset;
+    box.querySelector(`[name=choice][value="${closest(preset.choice)}"]`).checked = true;
+    if (extra.subtitle) {
+      const codes = isList ? [preset.subtitle] : data.subtitles; // "en" seçiliyken sitede yalnızca "en-GB" olabilir
+      const code = preset.subtitle && (codes.find((one) => one === preset.subtitle) || codes.find((one) => one.startsWith(preset.subtitle + "-")));
+      if (code && isList) subtitleSelect(extra.subtitle, SUBTITLES, code);
+      else extra.subtitle.value = code || "";
+    }
+    tags.checked = preset.tags;
+    mark(preset.id);
+  }
+  if (!state.remote) {
+    const save = el("button", { type: "button", className: "outline", textContent: t("result.save-preset"),
+      onclick: () => openPreset({ choice: chosen(), subtitle: extra.subtitle?.value, tags: tags.checked }, "preset.new") });
+    const subtitles = isList ? el("label", {}, el("span", { className: "tag", textContent: t("preset.subtitle") }), extra.subtitle) : "";
+    box.append(el("details", { className: "extras more-options" }, el("summary", { textContent: t("result.more") }), el("div", {}, subtitles, tagsRow, save)));
   }
 
   start.onclick = attempt(async () => {
     const items = isList ? data.items.filter((_, index) => checks[index].checked) : [data];
     start.disabled = true;
     try {
-      const choice = box.querySelector("[name=choice]:checked").value;
+      const choice = chosen();
       const request = {
-        choice,
+        ...selection(),
         group: isList && data.named !== false ? data.title : null,
         start: extra.start ? seconds(extra.start.value) : null,
         end: extra.end ? seconds(extra.end.value) : null,
-        subtitle: extra.subtitle && !AUDIO_NAMES[choice] ? extra.subtitle.value || null : null,
         items: items.map(({ url, item, title, thumb }) => ({ url, item, title, thumb })),
       };
       remember("choice", choice);
@@ -326,7 +440,7 @@ function showResult(data) {
     follow.onclick = attempt(async () => {
       follow.disabled = true;
       try {
-        await api("follow", { url: data.url, choice: box.querySelector("[name=choice]:checked").value });
+        await api("follow", { url: data.url, ...selection() });
         toast(t("follow.started"), t("follow.started-text"));
         await refreshState();
         location.hash = "takip";
@@ -336,6 +450,8 @@ function showResult(data) {
     });
     box.append(follow);
   }
+  drawChips();
+  if (picked) pick(picked);
   box.hidden = false;
 }
 
@@ -373,20 +489,21 @@ function takeLinks(text) {
 }
 
 // ---------- tek dokunuşla indirme ----------
-const quickChoice = () => remember("choice") || "1080";
+const quickRequest = () => presetRequest(defaultPreset() || { choice: remember("choice") || "1080" });
+const quickName = () => defaultPreset()?.name || choiceName(quickRequest().choice);
 const choiceName = (choice) => AUDIO_NAMES[choice] || (choice === "best" ? t("quick.best") : choice + "p");
 function renderQuick() {
   $("hint").textContent = $("quick").checked
-    ? t("quick.on", { quality: choiceName(quickChoice()) })
-    : t("quick.off");
+    ? t("quick.on", { quality: quickName() })
+    : defaultPreset() ? t("quick.off-preset", { name: defaultPreset().name }) : t("quick.off");
 }
 $("quick").checked = remember("quick") === "1";
 $("quick").onchange = () => { remember("quick", $("quick").checked ? "1" : "0"); renderQuick(); };
 renderQuick();
 async function quickAdd(url) {
   try {
-    const { added } = await api("add", { items: [{ url, title: url, thumb: "" }], choice: quickChoice() });
-    toast(t(added ? "quick.started" : "add.repeated"), choiceName(quickChoice()));
+    const { added } = await api("add", { items: [{ url, title: url, thumb: "" }], ...quickRequest() });
+    toast(t(added ? "quick.started" : "add.repeated"), quickName());
     await refreshState();
   } catch (error) {
     showMessage(error.message);
@@ -734,8 +851,8 @@ async function removeDone(job) {
   await refreshState();
 }
 
-async function downloadAgain({ url, item, title, thumb, choice, clip, subtitle, group }) {
-  await api("add", { items: [{ url, item, title, thumb }], choice, start: clip?.[0], end: clip?.[1], subtitle, group, force: true });
+async function downloadAgain({ url, item, title, thumb, choice, clip, subtitle, tags, group }) {
+  await api("add", { items: [{ url, item, title, thumb }], choice, start: clip?.[0], end: clip?.[1], subtitle, tags, group, force: true });
   await refreshState();
 }
 
@@ -1229,6 +1346,7 @@ async function refreshState() {
     updatePool();
     renderShare();
     renderFollows();
+    renderPresets();
   } catch (error) {
     setHealth("bad", t("health.offline"));
     throw error;

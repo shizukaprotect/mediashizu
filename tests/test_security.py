@@ -134,7 +134,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.ask("/api/state", key=token)[0].status, 401)  # telefonun anahtarı da bilgisayarda
         state = json.loads(self.ask("/api/state", port=port, key=token)[1])
         self.assertEqual((state["settings"], "cookies" in state), ({}, False))
-        for path in ("/api/settings", "/api/cookies", "/api/delete-file", "/api/quit", "/api/reveal", "/api/share", "/api/diagnostics", "/api/follow"):
+        for path in ("/api/settings", "/api/cookies", "/api/delete-file", "/api/quit", "/api/reveal", "/api/share", "/api/diagnostics", "/api/follow", "/api/preset", "/api/preset-remove"):
             self.assertEqual(self.ask(path, {}, port=port, key=token)[0].status, 403, path)
         for url in ("http://127.0.0.1:1/", "http://192.168.1.1/reboot", "http://localhost/", "http://2130706433/", "http://127.1/", "http://[::1]/",
                     "http://[::ffff:10.0.0.1]/", "http://169.254.169.254/latest", "http://router.lan/"):

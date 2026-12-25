@@ -5,6 +5,8 @@
 - **İngilizce arayüz:** Ayarlar'daki "Dil" seçeneğiyle Sistem, Türkçe veya English seçilir, seçim hemen uygulanır. "Sistem" tarayıcının veya telefonun diline uyar, başka dillerde Türkçe açılır.
 - Uyarılar, hata yazıları, tanılama raporu, tarihler ve sayılar da seçilen dilde görünür. Sitelerin kendi hata yazıları çevrilmez.
 - Android'de bildirimler, widget ve açılış yazıları telefonun diline uyar.
+- **Ön ayarlar:** kalite veya ses biçimi, altyazı ve etiket seçimlerini bir adla sakla, indirirken tek dokunuşla seç. Biri varsayılan olabilir: hazır seçili gelir ve tek dokunuşla indirmede kullanılır. Bağlı telefon ön ayarları kullanabilir ama değiştiremez.
+- Altyazı dili listelerde ve takip edilen listelerde de seçilebilir, olan videolara eklenir. Etiket ekleme seçimi tek bir indirme için değiştirilebilir.
 - Kaydedilmemiş ayar değişikliklerinden "Vazgeç" ile dönülebilir.
 
 ## 0.9.0
