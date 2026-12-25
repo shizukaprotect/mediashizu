@@ -56,6 +56,9 @@ ilerlemenle birlikte denizde yüzer, hepsi bitince suya dalar.
 - **Dosya başına 16 bağlantıya kadar,** sunucu izin verirse. Varsayılan 8. İnternet hızının üstüne çıkamaz.
 - **Kaldığı yerden sürer.** Duraklatınca, internet kopunca veya uygulama kapanınca, sunucu izin veriyorsa baştan başlamaz.
 - **Liste, kesit ve altyazı.** Listeden seç, videonun yalnızca bir bölümünü indir veya altyazıyı göm.
+- **Ön ayarlar.** Kalite, altyazı ve etiket seçimini bir adla sakla, tek dokunuşla kullan.
+- **Biçim seçimi.** Tek videoda görüntüyü ve sesi çözünürlük, codec ve tahmini boyuta bakarak ayrı ayrı seç.
+- **Özel indirme.** Biten iş listede ve raporda yer almaz, dosya kalır.
 - **Bilgisayarın telefonundan.** Aynı Wi-Fi'daki bir telefon, bilgisayardaki MediaShizu'yu kodla kullanabilir.
 
 **Dinleme**
@@ -72,6 +75,8 @@ ilerlemenle birlikte denizde yüzer, hepsi bitince suya dalar.
 
 - *Dil*: sistem, Türkçe veya İngilizce
 - *İndirme*: hız sınırı, aynı anda indirme, dosya başına bağlantı, yalnızca seçilen saatlerde indirme
+- *İndirme*: dosya adı (başlık, başında yükleyen veya tarih) ve siteye ya da yükleyene göre alt klasör
+- *İndirme › Sponsor bölümlerini atla*: yalnızca YouTube, varsayılan kapalı, ffprobe içeren tam FFmpeg ister
 - *İndirme › Takip edilen listeler*: liste veya kanal takibi, yeni eklenenler kendiliğinden iner (uygulama açıkken 6 saatte bir bakılır)
 - *Yalnızca Wi-Fi'da indir* (Android)
 - *Shizu ve görünüm*: gökyüzü, 3B'yi açıp kapatma, sesler
@@ -181,7 +186,8 @@ MediaShizu hiçbir siteyle bağlantılı değildir. İndirdiğinden ve paylaşt�
 <img src="docs/assets/readme/h-06-tr.png" width="100%" alt="06 Gizlilik">
 
 - **Ara sunucu yok.** Bağlantılar cihazından doğrudan siteye gider. Uygulamada hesap ve izleme yok.
-- **Diğer bağlantı güncelleme denetimidir.** Android'de uygulama açıldığında, yaklaşık günde bir kez GitHub'da yeni yt-dlp arar. Bilgisayarda ve Termux'ta başlatma betiği her açılışta Python paketlerini `pip` ile denetler (varsayılan olarak PyPI). Her bağlantıda olduğu gibi bu hizmetler IP adresini görür, indirdiğin bağlantılar gönderilmez.
+- **Varsayılan olarak diğer tek bağlantı güncelleme denetimidir.** Android'de uygulama açıldığında, yaklaşık günde bir kez GitHub'da yeni yt-dlp arar. Bilgisayarda ve Termux'ta başlatma betiği her açılışta Python paketlerini `pip` ile denetler (varsayılan olarak PyPI). Her bağlantıda olduğu gibi bu hizmetler IP adresini görür, indirdiğin bağlantılar gönderilmez.
+- **SponsorBlock yalnızca sen açarsan.** *Sponsor bölümlerini atla* açıkken YouTube indirmelerinde bölümler sponsor.ajay.app adresine sorulur. O hizmet IP adresini ve video kimliğinin özetinden 4 karakter görür.
 - **Dönüştürmeler cihazında kalır.**
 - **Yalnızca bu cihaz yönetir.** Uygulama `127.0.0.1` adresini dinler. Telefon bağlantısı sen açana kadar kapalıdır, 8 haneli kod ister ve 12 saat sonra kapanır.
 - **Telefon bağlantısı şifrelenmez.** Yalnızca güvendiğin ev ağında kullan.

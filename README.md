@@ -56,6 +56,9 @@ another Android app, and the file goes straight from the site to your device. Wh
 - **Up to 16 connections per file** when the server allows it, 8 by default. It cannot go faster than your internet.
 - **Continues where it stopped** after a pause, a dropped connection or a closed app, if the server allows it.
 - **Playlists, clips and subtitles.** Choose items from a list, download only a part, or embed subtitles.
+- **Presets.** Save quality, subtitles and tags under a name and pick them with one tap.
+- **Exact format.** For a single video, choose picture and sound separately by resolution, codec and estimated size.
+- **Private download.** The finished item is not kept in the list or the report. The file stays.
 - **Your computer from your phone.** A phone on the same Wi-Fi can use MediaShizu on the computer with a code.
 
 **Listening**
@@ -72,6 +75,8 @@ another Android app, and the file goes straight from the site to your device. Wh
 
 - *Language*: system, Turkish or English
 - *Downloads*: speed limit, parallel downloads, connections per file, download only between chosen hours
+- *Downloads*: file name (title, uploader or date first) and subfolders by site or uploader
+- *Downloads › Skip sponsor segments*: YouTube only, off by default, needs a full FFmpeg with ffprobe
 - *Downloads › Followed playlists*: follow a playlist or channel and get new items automatically (checked every 6 hours while the app is open)
 - *Download on Wi-Fi only* (Android)
 - *Shizu and appearance*: sky, 3D on or off, sounds
@@ -181,7 +186,8 @@ MediaShizu is not affiliated with any site. You are responsible for what you dow
 <img src="docs/assets/readme/h-06.png" width="100%" alt="06 Privacy">
 
 - **No middle server.** Links go from your device to the site. The app has no account and no analytics.
-- **Update checks are the other connection.** On Android the app looks for a new yt-dlp on GitHub about once a day when you open it. On a computer and in Termux the start script checks Python packages with `pip` (PyPI by default) at every start. Like any connection, these show your IP address to those services; your links are not sent.
+- **Update checks are the other connection by default.** On Android the app looks for a new yt-dlp on GitHub about once a day when you open it. On a computer and in Termux the start script checks Python packages with `pip` (PyPI by default) at every start. Like any connection, these show your IP address to those services; your links are not sent.
+- **SponsorBlock only if you turn it on.** With *Skip sponsor segments*, YouTube downloads ask sponsor.ajay.app where the segments are. It sees your IP address and 4 characters of a hash of the video ID.
 - **Conversions stay on your device.**
 - **Only this device can control it.** The app listens on `127.0.0.1`. Phone access is off until you open it, needs an 8-character code and closes after 12 hours.
 - **Phone access is not encrypted.** Use it only on a home network you trust.
