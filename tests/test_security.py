@@ -113,6 +113,15 @@ class ServerTest(unittest.TestCase):
         response, _ = self.ask("/api/media?id=" + self.finished("a.mp4")["id"], Range="bytes=0-9")
         self.assertEqual((response.status, response.headers["Content-Type"], response.headers["Content-Disposition"]), (206, "video/mp4", None))
 
+    def test_interface_language_reaches_the_engine(self):
+        for sent, wanted in (("en", "en"), ("tr", "tr"), ("xx", "tr"), (None, "tr")):
+            headers = {"X_MediaShizu_Language": sent} if sent else {}
+            with mock.patch.object(self.engine, "add", return_value={}) as add, mock.patch.object(self.engine, "analyze", return_value={}) as analyze, \
+                    mock.patch.object(self.engine, "follow", return_value={}) as follow, mock.patch.object(self.engine, "make", return_value={}) as make:
+                for path in ("add", "analyze", "follow", "make"):
+                    self.assertEqual(self.ask("/api/" + path, {}, **headers)[0].status, 200)
+            self.assertEqual([add.call_args.args[-1], analyze.call_args.kwargs["language"], follow.call_args.args[-1], make.call_args.args[-1]], [wanted] * 4)
+
     def test_odd_paths_and_bodies(self):
         for path in ("/../engine.py", "/%2e%2e/engine.py", "/api/media?id=../../etc/passwd", "/api/file?id=&n=-1", "/engine.py"):
             self.assertEqual(self.ask(path)[0].status, 404, path)

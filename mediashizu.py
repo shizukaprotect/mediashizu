@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
-from engine import DATA_DIR, IS_ANDROID, IS_TERMUX, Engine, UserError, adopt_old_data, write_private
+from engine import DATA_DIR, IS_ANDROID, IS_TERMUX, Engine, UserError, adopt_old_data, spoken, write_private
 
 WEB = Path(__file__).resolve().parent / "web"
 PAGES = {
@@ -284,7 +284,7 @@ class Window:
             try:
                 subprocess.Popen(["termux-open-url", link], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except OSError:
-                print(f"Tarayıcıda aç (tek kullanımlık): {link}", flush=True)
+                print(spoken("Tarayıcıda aç (tek kullanımlık)", "Open in the browser (works once)") + f": {link}", flush=True)
             return
         if not self.browser:
             webbrowser.open(link)
@@ -491,18 +491,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "Bu işlem yalnızca MediaShizu'nun çalıştığı cihazda yapılabilir."}, 403)
 
         engine = self.engine
+        language = "en" if self.headers.get("X-MediaShizu-Language") == "en" else "tr"  # arayüzün o anki dili
         actions = {
-            "/api/analyze": lambda: engine.analyze(data.get("url"), data.get("whole_list") is True, public_only=self.remote),
+            "/api/analyze": lambda: engine.analyze(data.get("url"), data.get("whole_list") is True, public_only=self.remote, language=language),
             "/api/add": lambda: engine.add(
                 data.get("items"), data.get("choice"), data.get("start"), data.get("end"), data.get("subtitle"),
-                data.get("group"), data.get("force") is True, self.remote, data.get("tags"), data.get("video"), data.get("audio"), data.get("sponsors"), data.get("private") is True),
+                data.get("group"), data.get("force") is True, self.remote, data.get("tags"), data.get("video"), data.get("audio"), data.get("sponsors"), data.get("private") is True, language),
             "/api/favorite": lambda: engine.favorite(data.get("id"), data.get("on")),
             "/api/pause-all": engine.pause_all,
             "/api/resume-all": engine.resume_all,
             "/api/delete-file": lambda: engine.delete_file(data.get("id")),
-            "/api/make": lambda: engine.make(data.get("id"), data.get("tool"), data.get("start"), data.get("value")),
+            "/api/make": lambda: engine.make(data.get("id"), data.get("tool"), data.get("start"), data.get("value"), language),
             "/api/first": lambda: engine.first(data.get("id")),
-            "/api/follow": lambda: engine.follow(data.get("url"), data.get("choice"), data.get("subtitle"), data.get("tags"), data.get("sponsors")),
+            "/api/follow": lambda: engine.follow(data.get("url"), data.get("choice"), data.get("subtitle"), data.get("tags"), data.get("sponsors"), language),
             "/api/unfollow": lambda: engine.unfollow(data.get("id")),
             "/api/check-follow": lambda: engine.check_follow(data.get("id")),
             "/api/preset": lambda: engine.save_preset(data),
@@ -527,7 +528,7 @@ class Handler(BaseHTTPRequestHandler):
         except UserError as error:
             self._json({"error": str(error)}, 422)
         except Exception as error:
-            print(f"Beklenmeyen hata: {error!r}", file=sys.stderr)
+            print(spoken("Beklenmeyen hata", "Unexpected error") + f": {error!r}", file=sys.stderr)
             self._json({"error": "Beklenmeyen bir hata oluştu."}, 500)
 
 
@@ -627,10 +628,10 @@ def report_to_android(engine: Engine) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="MediaShizu video ve ses indirici")
+    parser = argparse.ArgumentParser(description=spoken("MediaShizu video ve ses indirici", "MediaShizu video and audio downloader"))
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--tab", action="store_true", help="ayrı pencere yerine tarayıcı sekmesinde aç")
-    parser.add_argument("--no-browser", action="store_true", help="hiçbir pencere açma")
+    parser.add_argument("--tab", action="store_true", help=spoken("ayrı pencere yerine tarayıcı sekmesinde aç", "open in a browser tab instead of its own window"))
+    parser.add_argument("--no-browser", action="store_true", help=spoken("hiçbir pencere açma", "do not open any window"))
     args = parser.parse_args()
     if sys.stdout is None or sys.stderr is None:  # Windows'ta konsolsuz çalışma
         DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -647,9 +648,9 @@ def main() -> None:
             if port and not args.no_browser and show_running(address):
                 return
     else:
-        sys.exit("Boş port bulunamadı. Şöyle dene: python mediashizu.py --port 8900")
+        sys.exit(spoken("Boş port bulunamadı. Şöyle dene", "No free port found. Try") + ": python mediashizu.py --port 8900")
     if not hold_data():
-        sys.exit("MediaShizu zaten çalışıyor. Önce açık olanı kapat.")
+        sys.exit(spoken("MediaShizu zaten çalışıyor. Önce açık olanı kapat.", "MediaShizu is already running. Close the open one first."))
     adopt_old_data()
     global LOCAL_KEY
     LOCAL_KEY = LOCAL_KEY or local_key()
@@ -660,11 +661,11 @@ def main() -> None:
     if launch.isdecimal():
         Handler.engine.startup = f"{steps}, motor {int(time.time() * 1000) - int(launch)} ms"
     threading.Timer(1, Handler.engine.warm_up).start()
-    print(f"MediaShizu çalışıyor: {address}\nKapatmak için bu pencerede Ctrl+C.", flush=True)
+    print(spoken("MediaShizu çalışıyor", "MediaShizu is running") + f": {address}\n" + spoken("Kapatmak için bu pencerede Ctrl+C.", "Press Ctrl+C in this window to close it."), flush=True)
     if args.no_browser and not IS_ANDROID:
-        print(f"Arayüzü açan tek kullanımlık bağlantı (15 dakika geçerli):\n{Handler.window.link(15)}", flush=True)
+        print(spoken("Arayüzü açan tek kullanımlık bağlantı (15 dakika geçerli)", "One-time link that opens the interface (valid for 15 minutes)") + f":\n{Handler.window.link(15)}", flush=True)
     if not Handler.engine.ffmpeg:
-        print("Uyarı: FFmpeg bulunamadı, ses dönüştürme ve yüksek kalite kapalı.", flush=True)
+        print(spoken("Uyarı: FFmpeg bulunamadı, ses dönüştürme ve yüksek kalite kapalı.", "Warning: FFmpeg was not found, audio conversion and high quality are off."), flush=True)
     if IS_ANDROID:
         threading.Thread(target=follow_parent, args=(server,), daemon=True).start()
         threading.Thread(target=report_to_android, args=(Handler.engine,), daemon=True).start()
@@ -674,7 +675,7 @@ def main() -> None:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
-    print("MediaShizu kapandı.", flush=True)
+    print(spoken("MediaShizu kapandı.", "MediaShizu closed."), flush=True)
 
 
 if __name__ == "__main__":

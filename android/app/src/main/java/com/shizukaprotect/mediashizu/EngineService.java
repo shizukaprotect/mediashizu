@@ -345,6 +345,7 @@ public class EngineService extends Service {
         env.put("TMPDIR", getCacheDir().getPath());
         env.put("MEDIASHIZU_ANDROID", "1");
         env.put("MEDIASHIZU_KEY", secret);
+        env.put("MEDIASHIZU_LANGUAGE", getString(R.string.language)); // başlatma hatasında görünen konsol yazıları için
         env.put("MEDIASHIZU_DATA", new File(getFilesDir(), "data").getPath());
         env.put("MEDIASHIZU_DOWNLOADS", downloads.getPath());
         env.put("MEDIASHIZU_FFMPEG", bin + "/libffmpeg.so");
@@ -512,7 +513,7 @@ public class EngineService extends Service {
         AssetManager assets = getAssets();
         String[] children = assets.list(path);
         if (children != null && children.length > 0) {
-            if (!target.isDirectory() && !target.mkdirs()) throw new IOException("Klasör oluşturulamadı: " + target);
+            if (!target.isDirectory() && !target.mkdirs()) throw new IOException(getString(R.string.folder_failed, target.getPath()));
             for (String child : children) copyAssets(path + "/" + child, new File(target, child));
             return;
         }

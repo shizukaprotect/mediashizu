@@ -316,7 +316,7 @@ class EngineTest(unittest.TestCase):
     def test_follow_downloads_only_new_items(self):
         entries = ["1.mp4", "2.mp4"]
 
-        def fake(url, whole_list=False, limit=0):
+        def fake(url, whole_list=False, limit=0, **_):
             return {"kind": "list", "title": "Kanal", "items": [
                 {"url": self.base + n, "item": None, "title": n, "thumb": ""} for n in entries]}
 
@@ -617,7 +617,7 @@ class EngineTest(unittest.TestCase):
         self.asleep()
         names = [f"{n}.mp4" for n in range(9)]
 
-        def fake(url, whole_list=False, limit=0):
+        def fake(url, whole_list=False, limit=0, **_):
             return {"kind": "list", "title": "K", "items": [{"url": self.base + n, "item": None, "title": n, "thumb": ""} for n in names[:limit]]}
 
         with mock.patch.object(engine, "FOLLOW_SCAN", 5), mock.patch.object(self.engine, "analyze", fake):
@@ -866,6 +866,64 @@ class EngineTest(unittest.TestCase):
         self.assertAlmostEqual(engine.studio.probe("ffmpeg", folder / "b.mp4")["duration"], 6, delta=.3)
         self.assertNotEqual(join("l.m3u8"), 0)
 
+    # ---------- kalıcı yazıların dili ----------
+    def test_words_in_file_names_follow_the_interface(self):
+        self.asleep()
+        self.engine.ffmpeg = "ffmpeg"
+        item = [{"url": self.base + "a.mp4"}]
+        name = lambda job: self.engine._job_options(job, ROOT / "is")["outtmpl"]["default"]  # noqa: E731
+        last = lambda: list(self.engine.jobs.values())[-1]  # noqa: E731
+        self.engine.add(item, "m4a", language="en")
+        self.assertIn(" (audio) ", name(last()))
+        self.assertEqual(last()["title"], "Untitled")
+        self.engine.add(item, "720", start=5, language="en")
+        self.assertIn(", 5-end s) ", name(last()))
+        self.engine.add(item, "720", start=5, end=9, language="xx")
+        self.assertIn(", 5-9 sn) ", name(last()))
+        self.engine.add([{"url": self.base + "b.mp4"}], "m4a")
+        old = last()
+        self.assertEqual((old["title"], old.pop("language")), ("Adsız", "tr"))
+        self.assertIn(" (ses) ", name(old))  # dili yazmayan eski kayıt
+        done = ROOT / "eski.m4a"
+        done.write_bytes(b"x")
+        old.update(status="done", path=str(done))
+        self.engine.add([{"url": self.base + "b.mp4"}], "m4a", force=True, language="en")
+        self.assertIn(" (ses) ", name(last()))  # yeniden inen dosyanın adı değişmez
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg yok")
+    def test_status_video_is_named_in_the_interface_language(self):
+        source = ROOT / "indirilen" / "klip.mp4"
+        source.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=d=2:s=160x90", str(source)], check=True)
+        self.add()
+        first = self.wait("done")
+        first["path"] = str(source)
+        for language, wanted in (("en", "klip - Status.mp4"), ("tr", "klip - Durum.mp4")):
+            self.engine.make(first["id"], "status", 0, 30, language)
+            self.assertEqual(Path(self.wait("done", "error")["path"]).name, wanted)
+
+    def test_missing_titles_follow_the_interface(self):
+        entries = [{"_type": "url", "url": self.base + "1.mp4"}, {"_type": "url", "url": self.base + "2.mp4", "title": "Adsız"}]
+        for language, wanted in (("tr", ["Liste", "1. öğe", "Adsız"]), ("en", ["Playlist", "Item 1", "Adsız"])):
+            found = self.engine._describe_list(self.base, {"entries": entries}, language)
+            self.assertEqual([found["title"], *(item["title"] for item in found["items"])], wanted)
+        self.assertEqual(self.engine._describe_single(self.base, {}, False, "en")["title"], "Untitled")
+        asked = []
+
+        def fake(*args, language=None, **_):
+            asked.append(language)
+            return self.engine._describe_list(self.base, {"entries": entries[:len(asked)]}, language)
+        self.asleep()
+        with mock.patch.object(self.engine, "analyze", fake):
+            self.engine.follow(self.base + "liste", "best", language="en")
+            follow, = self.engine.follows.values()
+            self.engine.check_follow(follow["id"])
+            del follow["language"]  # eski kayıt
+            self.engine.check_follow(follow["id"])
+        self.assertEqual((follow["title"], asked), ("Playlist", ["en", "en", None]))
+        job, = self.engine.jobs.values()
+        self.assertEqual((job["group"], job["language"]), ("Playlist", "en"))
+
     # ---------- özel indirme ----------
     def test_private_download_leaves_no_entry(self):
         go = threading.Event()
@@ -1017,7 +1075,7 @@ class EngineTest(unittest.TestCase):
     def test_followed_list_keeps_its_choices(self):
         self.asleep()
         entries = ["1.mp4"]
-        fake = lambda *args: {"kind": "list", "title": "K", "items": [{"url": self.base + n, "item": None, "title": n, "thumb": ""} for n in entries]}  # noqa: E731
+        fake = lambda *args, **_: {"kind": "list", "title": "K", "items": [{"url": self.base + n, "item": None, "title": n, "thumb": ""} for n in entries]}  # noqa: E731
         with mock.patch.object(self.engine, "analyze", fake), mock.patch.object(self.engine, "ffmpeg", "ffmpeg"):
             self.engine.follow(self.base + "liste", "720", "tr", False)
             entries.append("2.mp4")

@@ -443,6 +443,15 @@ const MESSAGES = {
     "server.writable": "yazılabiliyor, {free} boş",
     "server.not-writable": "yazılamıyor: {reason}",
     "server.startup": "hazırlık {prepare}, güncelleme {update}, dosyalar {files}, motor {engine} ms",
+    "server.no-reason": "bilinmeyen hata",
+    "server.untitled": "Adsız",
+    "server.item": "{n}. öğe",
+    "server.list": "Liste",
+    // başka bir yazının içinde geçebilenler
+    "server.in-hidden": "[gizlendi]",
+    "server.in-path": "[yol]",
+    "server.in-home": "Ev ağındaki adres engellendi",
+    // 3B Shizu
     "server.no-gpu": "Ekran kartı yok",
     "server.no-shader": "Çizim programı kurulamadı",
     "server.no-size": "Bu boyut çizilemiyor",
@@ -884,6 +893,15 @@ const MESSAGES = {
     "server.writable": "writable, {free} free",
     "server.not-writable": "not writable: {reason}",
     "server.startup": "setup {prepare}, update {update}, files {files}, engine {engine} ms",
+    "server.no-reason": "unknown error",
+    "server.untitled": "Untitled",
+    "server.item": "Item {n}",
+    "server.list": "Playlist",
+    // parts that can appear inside another text
+    "server.in-hidden": "[hidden]",
+    "server.in-path": "[path]",
+    "server.in-home": "An address on the home network was blocked",
+    // 3D Shizu
     "server.no-gpu": "No graphics card",
     "server.no-shader": "Could not set up the drawing program",
     "server.no-size": "This size cannot be drawn",
@@ -942,9 +960,14 @@ function fromServer(text) {
     if (!found) continue;
     // Motor boyutu "5,3 GB" diye yazar.
     const size = (value) => value.replace(/^(\d+),(\d) GB$/, (_, whole, part) => formatNumber(Number(`${whole}.${part}`), { minimumFractionDigits: 1 }) + " GB");
-    return t(key, Object.fromEntries(names.map((name, index) => [name, size(found[index + 1])])));
+    return t(key, Object.fromEntries(names.map((name, index) => [name, size(fromServer(found[index + 1]))])));
   }
-  return text;
+  return Object.entries(MESSAGES.tr).filter(([key]) => key.startsWith("server.in-")).reduce((all, [key, source]) => all.replaceAll(source, t(key)), text);
+}
+
+/** Site başlık vermeyince yazılan yedek başlığı seçili dilde gösterir; yanlış çeviri olmasın diye sitenin kendi başlıklarına dokunulmaz. */
+function fallbackTitle(text, isList = false) {
+  return (isList ? /^Liste$/ : /^(?:Adsız|\d{1,4}\. öğe)$/).test(text) ? fromServer(text) : text;
 }
 
 /** Yalnızca öğenin kendi yazısını değiştirir; içindeki simge, kutu ve alt yazılar yerinde kalır. */

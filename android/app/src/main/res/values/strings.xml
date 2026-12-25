@@ -22,6 +22,8 @@
     <string name="start_previous">Güncelleme çalışmadı, önceki sürüme dönülüyor…</string>
     <string name="start_failed">MediaShizu başlatılamadı. Bu yazının ekran görüntüsünü al:\n\n%1$s</string>
     <string name="engine_stopped">Motor durdu (kod %1$d)</string>
+    <string name="folder_failed">Klasör oluşturulamadı: %1$s</string>
+    <string name="language">tr</string>
     <string name="retry">Tekrar dene</string>
     <string name="no_app">Bunu açacak bir uygulama bulunamadı.</string>
     <string name="open_failed">Dosya açılamadı: %1$s</string>

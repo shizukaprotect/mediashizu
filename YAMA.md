@@ -8,6 +8,9 @@
 
 ### Dil
 
+- İngilizce arayüzde Türkçe kalan yazılar çevrildi: başlığı olmayan içeriklerin yedek adları, raporun içindeki "[gizlendi]" gibi sözler, konsol ve başlatma yazıları, Android'in başlatma hatası.
+- Dosya adına yazılan sözler ("ses", "- Durum" gibi) indirmenin eklendiği dildedir ve o indirmede hep aynı kalır. Eskiden inmiş dosyaların adı değişmez.
+
 ## 1.0.0
 
 - **İngilizce arayüz:** Ayarlar'daki "Dil" seçeneğiyle Sistem, Türkçe veya English seçilir, seçim hemen uygulanır. "Sistem" tarayıcının veya telefonun diline uyar, başka dillerde Türkçe açılır.

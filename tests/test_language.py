@@ -4,9 +4,11 @@
 import ast
 import itertools
 import json
+import os
 import re
 import shutil
 import subprocess
+import sys
 import unittest
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
@@ -123,7 +125,7 @@ def python_texts() -> set[str]:
                 for part in itertools.chain.from_iterable(ast.walk(line) for line in node.body[1:]):
                     if isinstance(part, (ast.Constant, ast.JoinedStr)) and id(part) not in inside:
                         found.update(text for text in spellings(part, names) if TURKISH.search(text))
-    # Yalnız değişkenden oluşanlar ve başka dildeki sabitler burada yakalanmaz; "[gizlendi]" gibi raporun içine yazılanlar çevrilmez.
+    # Yalnız değişkenden oluşanlar ve başka dildeki sabitler burada yakalanmaz; "[gizlendi]" gibi başka yazının içinde geçenler "server.in-" ile çevrilir.
     return {text for text in found if LETTER.search(text) and text not in ("MP3", "[gizlendi]", "çalışmadı")}
 
 
@@ -175,6 +177,42 @@ class LanguageTest(unittest.TestCase):
         texts = python_texts()
         self.assertGreater(len(texts), 70)
         self.assertEqual(texts - known, set())
+
+    def test_console_texts_have_both_languages(self):
+        found = 0
+        for name in ("engine.py", "mediashizu.py", "studio.py", "parts.py"):
+            tree = ast.parse((HOME / name).read_text("utf-8"))
+            calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+            pairs = [node for node in calls if getattr(node.func, "id", "") == "spoken"]
+            inside = {id(part) for node in pairs for part in ast.walk(node)}
+            for turkish, english in (node.args for node in pairs):
+                self.assertFalse(TURKISH.search(english.value), english.value)
+                self.assertNotEqual(turkish.value, english.value)
+            found += len(pairs)
+            for node in calls:
+                if ast.unparse(node.func) in ("print", "sys.exit", "parser.add_argument", "argparse.ArgumentParser"):
+                    loose = [part.value for part in ast.walk(node) if isinstance(part, ast.Constant) and isinstance(part.value, str) and id(part) not in inside]
+                    self.assertEqual([text for text in loose if TURKISH.search(text)], [], name)
+        self.assertGreater(found, 15)
+
+    def test_console_language(self):
+        code = "import engine; print(engine.CONSOLE)"
+        clean = {name: value for name, value in os.environ.items() if name not in ("LC_ALL", "LC_MESSAGES", "LANG", "MEDIASHIZU_LANGUAGE", "PREFIX")}
+        cases = [({"MEDIASHIZU_LANGUAGE": "en"}, "en"), ({"MEDIASHIZU_LANGUAGE": "tr", "LANG": "en_US.UTF-8"}, "tr")]
+        if os.name == "posix":
+            cases += [({"LANG": "en_US.UTF-8"}, "en"), ({"LC_ALL": "tr_TR.UTF-8", "LANG": "en_US.UTF-8"}, "tr"), ({"LANG": "de_DE.UTF-8"}, "tr"), ({}, "tr"),
+                      ({"PREFIX": "/data/data/com.termux/files/usr", "LANG": "en_US.UTF-8"}, "tr")]
+        for extra, wanted in cases:
+            run = subprocess.run([sys.executable, "-W", "ignore", "-c", code], cwd=HOME, env=clean | extra, capture_output=True, text=True)
+            self.assertEqual(run.stdout.strip(), wanted, (extra, run.stderr))
+
+    def test_stored_words_match_the_tables(self):
+        tree = ast.parse((HOME / "engine.py").read_text("utf-8"))
+        words = next(ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "WORDS")
+        self.assertEqual(list(words["tr"]), list(words["en"]))
+        for language, table in self.tables.items():
+            self.assertEqual([words[language][name].replace("{}", "{n}") for name in ("untitled", "item", "list")],
+                             [table[key] for key in ("server.untitled", "server.item", "server.list")])
 
     def test_scripts_are_served(self):
         served = (HOME / "mediashizu.py").read_text("utf-8")
@@ -234,6 +272,14 @@ class LanguageTest(unittest.TestCase):
           same("fromServer('node çalışmadı: x')", "node did not run: x");
           same("fromServer('Some site error (tam değil)')", "Some site error (tam değil)");
           same("fromServer(undefined)", undefined);
+          same("fromServer('Dönüştürülemedi: bilinmeyen hata')", "Could not convert: unknown error");
+          same("fromServer('ERROR [gizlendi]: [yol] x')", "ERROR [hidden]: [path] x");
+          same("fromServer('ERROR [gizlendi]')", "ERROR [gizlendi]", "tr");
+          same("fallbackTitle('Adsız')", "Untitled");
+          same("fallbackTitle('12. öğe')", "Item 12");
+          same("fallbackTitle('12. öğe')", "12. öğe", "tr");
+          same("fallbackTitle('Fizik 3. öğe') + fallbackTitle('Liste') + fallbackTitle('var')", "Fizik 3. öğeListevar"); // sitenin kendi başlıkları
+          same("fallbackTitle('Liste', true)", "Playlist");
         """
         run = subprocess.run(["node", "-e", script, str(WEB / "i18n.js")], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(run.returncode, 0, run.stderr)
