@@ -6,6 +6,7 @@
 - Uyarılar, hata yazıları, tanılama raporu, tarihler ve sayılar da seçilen dilde görünür. Sitelerin kendi hata yazıları çevrilmez.
 - Android'de bildirimler, widget ve açılış yazıları telefonun diline uyar.
 - **Ön ayarlar:** kalite veya ses biçimi, altyazı ve etiket seçimlerini bir adla sakla, indirirken tek dokunuşla seç. Biri varsayılan olabilir: hazır seçili gelir ve tek dokunuşla indirmede kullanılır. Bağlı telefon ön ayarları kullanabilir ama değiştiremez.
+- **Dosya adı ve klasör:** dosya adının başına yükleyen veya tarih eklenebilir, inenler siteye ya da yükleyene göre alt klasörlere ayrılabilir. Ayarlar'da canlı örnek görünür. Varsayılan ad değişmedi, seçim yalnızca sonradan eklenen indirmelere uygulanır.
 - Altyazı dili listelerde ve takip edilen listelerde de seçilebilir, olan videolara eklenir. Etiket ekleme seçimi tek bir indirme için değiştirilebilir.
 - Kaydedilmemiş ayar değişikliklerinden "Vazgeç" ile dönülebilir.
 

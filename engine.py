@@ -43,6 +43,9 @@ MAX_ERRORS = 500
 MAX_FOLLOWS = 50
 MAX_FAVORITES = 500
 MAX_PRESETS = 20
+NAMES = ("title", "uploader-title", "date-title")
+FOLDERS = ("", "site", "uploader")
+MAX_LEAD = 50  # adın önüne eklenen bölüm; başlık da bu kadar kısalır, toplam uzunluk değişmez (bayt)
 KNOWN_FOR = 20 * 60  # çözülen bağlantı bu kadar saniye yeniden çözülmeden indirilir
 FOLLOW_SCAN = 1000  # takip edilen listede bakılan öğe sayısı
 FOLLOW_EVERY = 6 * 3600
@@ -164,6 +167,45 @@ def valid_choice(choice: object) -> str:
     if choice not in AUDIO_FORMATS and choice != "best" and not re.fullmatch(r"[1-9][0-9]{1,3}", choice):
         raise UserError("Geçersiz kalite seçimi.")
     return choice
+
+
+def safe_name(text: object, most: int = 200) -> str:
+    """Her sistemde geçerli tek bir klasör veya dosya adı parçası; hiçbir şey kalmazsa boş döner. Sınır bayt sayar."""
+    name = re.sub(r'[\x00-\x1f\x7f/\\:*?"<>|]', "_", sanitize_filename(clean_text(text))[:80])
+    name = name.encode("utf-8", "ignore")[:most].decode("utf-8", "ignore").strip(". ")
+    if re.fullmatch(r"(con|prn|aux|nul|com\d|lpt\d)(\..*)?", name, re.I):  # Windows'un ayırdığı adlar
+        name = f"_{name}"
+    return name
+
+
+def lead_of(info: dict, names: str) -> str:
+    """Seçilen düzene göre dosya adının önüne gelen bölüm; site bilgiyi vermediyse boştur."""
+    text = ""
+    if names == "uploader-title":
+        text = safe_name(info.get("uploader") or info.get("channel"), MAX_LEAD - 4)
+    elif names == "date-title":
+        day = re.fullmatch(r"([0-9]{4})([0-9]{2})([0-9]{2})", str(info.get("upload_date") or info.get("release_date") or ""))
+        text = "-".join(day.groups()) if day else ""
+    return f"{text} - " if text else ""
+
+
+def subfolder_of(info: dict, folders: str, url: str) -> str:
+    if folders == "uploader":
+        return safe_name(info.get("uploader") or info.get("channel"))
+    if folders == "site":
+        try:
+            host = urlsplit(str(info.get("webpage_url") or url)).hostname or ""
+        except ValueError:
+            host = ""
+        return safe_name(re.sub(r"^(www|m)\.", "", host.lower()))
+    return ""
+
+
+def name_examples() -> dict:
+    """Ayarlar'daki canlı örnek; {title} ve {uploader} yerine arayüz kendi dilinde örnek yazar."""
+    info = {"uploader": "{uploader}", "upload_date": "20260315", "webpage_url": "https://www.example.com/"}
+    return {"names": {kind: lead_of(info, kind) + "{title} (1080p) [abc123].mp4" for kind in NAMES},
+            "folders": {kind: subfolder_of(info, kind, "") for kind in FOLDERS}}
 
 
 def looks_like_playlist(path: object) -> bool:
@@ -290,6 +332,8 @@ class Engine:
             "lists": True,
             "wifi_only": False,
             "hours": "",
+            "names": "title",
+            "folders": "",
         }
         self.follows: dict[str, dict] = {}
         self.presets: dict[str, dict] = {}
@@ -362,6 +406,9 @@ class Engine:
         follows = {row["id"]: {"title": "Liste", "choice": "best", "added": 0, "error": None} | row | {"checked": row["checked"] if number(row.get("checked")) else 0}
                    for row in lists if named(row, "id", "url") and isinstance(row.get("seen"), list)}
         self.settings.update({k: v for k, v in state["settings"].items() if k in self.settings and type(v) is type(self.settings[k])})
+        for name, allowed in (("names", NAMES), ("folders", FOLDERS)):
+            if self.settings[name] not in allowed:
+                self.settings[name] = allowed[0]
         saved, presets = state.get("presets") or [], {}
         for row in saved if isinstance(saved, list) else []:
             try:
@@ -432,6 +479,7 @@ class Engine:
                 "presets": [dict(p) for p in self.presets.values()],
                 "cookies": self.cookie_summary(),
                 "settings": dict(self.settings),
+                "examples": name_examples(),
                 "ffmpeg": bool(self.ffmpeg),
                 "engine": yt_dlp.version.__version__,
             }
@@ -473,6 +521,11 @@ class Engine:
             if hours and (not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d", hours) or hours[:5] == hours[6:]):
                 raise UserError("Saat aralığını kontrol et. Başlangıç ve bitiş farklı olmalı.")
             new["hours"] = hours
+        for name, allowed in (("names", NAMES), ("folders", FOLDERS)):
+            if name in data:
+                if data[name] not in allowed:
+                    raise UserError("Dosya adı veya klasör seçimi geçersiz.")
+                new[name] = data[name]
         for name in ("tags", "lists", "wifi_only"):
             if name in data:
                 new[name] = bool(data[name])
@@ -892,11 +945,7 @@ class Engine:
         choice = self._check_choice(choice)
         if not isinstance(items, list) or not 1 <= len(items) <= MAX_PLAYLIST:
             raise UserError("İndirilecek bir şey seç.")
-        folder = ""
-        if group and self.settings["lists"]:  # klasör adı sınırı bayt sayar
-            folder = sanitize_filename(clean_text(group))[:80].encode("utf-8", "ignore")[:200].decode("utf-8", "ignore").strip(". ")
-            if re.fullmatch(r"(con|prn|aux|nul|com\d|lpt\d)(\..*)?", folder, re.I):  # Windows'un ayırdığı adlar
-                folder = f"_{folder}"
+        folder = safe_name(group) if group and self.settings["lists"] else ""
         wanted, fresh, repeated = [], 0, 0
         for item in items:
             if not isinstance(item, dict):
@@ -911,6 +960,9 @@ class Engine:
                 "choice": choice,
                 "clip": list(clip) if clip else None,
                 "group": folder,
+                # Duraklatılmış indirme, ayar değişse de başladığı adla sürer.
+                "names": self.settings["names"],
+                "folders": "" if folder else self.settings["folders"],
                 "force": force,
                 "subtitle": str(subtitle) if subtitle else None,
                 "tags": tags if isinstance(tags, bool) else None,
@@ -971,8 +1023,17 @@ class Engine:
             self._save()
         self._pump()
 
-    def _place(self, job: dict, ready: Path) -> str:
-        """Biten dosyayı hedef klasöre taşır. Aynı adlı dosya bu içeriğin eski kopyası değilse yanına numara koyar."""
+    def _place(self, job: dict, ready: Path, info: dict | None = None) -> str:
+        """Biten dosyayı seçilen adla hedef klasöre taşır. Aynı adlı dosya bu içeriğin eski kopyası değilse yanına numara koyar."""
+        info = info or {}
+        # Ad burada konur: geçici dosyaların adı hep aynı kaldığı için yarım indirmeler sürdürülebilir.
+        name = Path(lead_of(info, job.get("names", "")) + ready.name)
+        if place := subfolder_of(info, job.get("folders", ""), job["url"]):
+            try:
+                (Path(self.settings["folder"]) / place).mkdir(parents=True, exist_ok=True)
+                job["place"] = place
+            except OSError:  # aynı adda bir dosya olabilir; indirilen kaybolmasın, ana klasöre konur
+                job.pop("place", None)
         folder = self._home(job)
         same = lambda other: (other["url"], other["item"], other.get("subtitle")) == (job["url"], job["item"], job.get("subtitle"))  # noqa: E731
         with self.lock:
@@ -980,11 +1041,11 @@ class Engine:
             taken = {other["path"] for other in others if not same(other)}
             own = {other["path"] for other in others if same(other) and not other.get("tool")} | {job.get("old")}
             taken |= {other["placing"] for other in self.jobs.values() if other is not job and other.get("placing")}
-            number, target = 1, folder / ready.name
+            number, target = 1, folder / name
             # Listeden silinmiş indirmelerin ve kullanıcının dosyaları da ezilmez.
             while str(target) in taken or (target.exists() and str(target) not in own):
                 number += 1
-                target = folder / f"{ready.stem} ({number}){ready.suffix}"
+                target = folder / f"{name.stem} ({number}){name.suffix}"
             job["placing"] = str(target)
             self._save()  # taşırken kapanırsa yarım kopya sonraki açılışta silinir
         # Kopyalama yarıda kalırsa hedefte bozuk dosya durmasın.
@@ -998,7 +1059,7 @@ class Engine:
 
     def _home(self, job: dict) -> Path:
         folder = Path(self.settings["folder"])
-        return folder / job["group"] if job.get("group") else folder
+        return folder / (job.get("group") or job.get("place") or "")
 
     def _check_space(self, job: dict, left: int, total: int) -> None:
         """Birleştirme sırasında dosyanın ikinci bir kopyası oluştuğu için boyutun fazlası istenir."""
@@ -1059,7 +1120,9 @@ class Engine:
             label += f", {start:g}-{'son' if end is None else format(end, 'g')} sn"
         if IS_ANDROID:
             options["windowsfilenames"] = True  # ortak depolama : ? * gibi karakterleri kabul etmez
-        options["outtmpl"] = {"default": f"%(title).150B ({label}) [%(id).40B].%(ext)s"}
+        # Önüne bölüm eklenecekse başlık o kadar kısalır.
+        most = 150 - (MAX_LEAD if job.get("names", "title") != "title" else 0)
+        options["outtmpl"] = {"default": f"%(title).{most}B ({label}) [%(id).40B].%(ext)s"}
         return options
 
     def _run(self, job: dict) -> None:
@@ -1123,7 +1186,7 @@ class Engine:
             ready = files[0].get("filepath") if files else None
             if not ready or not os.path.exists(ready):
                 raise UserError("İndirme bitti ama dosya oluşmadı.")
-            path = self._place(job, Path(ready))
+            path = self._place(job, Path(ready), info)
             with self.lock:
                 job.update(status="done", percent=100, path=path, size=os.path.getsize(path), error=None, detail=None)
                 job.pop("old", None)
@@ -1168,7 +1231,7 @@ class Engine:
         job = {
             "id": uuid.uuid4().hex[:12], "url": source["url"], "item": source["item"], "title": source["title"],
             "thumb": source["thumb"], "choice": f"{tool}-{value}-{start:g}", "clip": None, "subtitle": None,
-            "group": source.get("group") or "", "tool": tool, "label": label, "source": path,
+            "group": source.get("group") or "", "place": source.get("place") or "", "tool": tool, "label": label, "source": path,
             "start": start, "value": value, "status": "queued", "percent": 0, "speed": None, "eta": None, "size": None,
             "path": None, "error": None, "created": time.time(),
         }
