@@ -42,6 +42,7 @@ MAX_HISTORY = 200
 MAX_ERRORS = 500
 MAX_FOLLOWS = 50
 MAX_FAVORITES = 500
+MAX_PRESETS = 20
 KNOWN_FOR = 20 * 60  # çözülen bağlantı bu kadar saniye yeniden çözülmeden indirilir
 FOLLOW_SCAN = 1000  # takip edilen listede bakılan öğe sayısı
 FOLLOW_EVERY = 6 * 3600
@@ -50,7 +51,7 @@ BROWSERS = ("", "chrome", "firefox", "edge", "brave", "opera", "safari")
 ACTIVE = ("queued", "running", "processing")
 CONNECTIONS = (1, 4, 8, 16)
 # Eski veya elle değiştirilmiş kayıtlarda eksik olabilecek alanlar.
-JOB = {"item": None, "title": "Adsız", "thumb": "", "choice": "best", "clip": None, "group": "", "force": False, "subtitle": None,
+JOB = {"item": None, "title": "Adsız", "thumb": "", "choice": "best", "clip": None, "group": "", "force": False, "subtitle": None, "tags": None,
        "percent": 0, "speed": None, "eta": None, "size": None, "path": None, "error": None}
 JOB_TYPES = {"title": str, "thumb": str, "choice": str, "group": str, "path": str, "percent": (int, float), "size": (int, float),
              "created": (int, float), "rank": (int, float)}
@@ -156,6 +157,13 @@ def is_private(url: str, resolve: bool = True) -> bool:
 def clean_text(value: object, most: int = 300) -> str:
     """Kaydedilemeyen yarım karakterleri atar; tek bir bozuk başlık arayüzü ve kaydı durdurmasın."""
     return str(value or "").encode("utf-8", "ignore").decode()[:most]
+
+
+def valid_choice(choice: object) -> str:
+    choice = str(choice)
+    if choice not in AUDIO_FORMATS and choice != "best" and not re.fullmatch(r"[1-9][0-9]{1,3}", choice):
+        raise UserError("Geçersiz kalite seçimi.")
+    return choice
 
 
 def looks_like_playlist(path: object) -> bool:
@@ -284,6 +292,7 @@ class Engine:
             "hours": "",
         }
         self.follows: dict[str, dict] = {}
+        self.presets: dict[str, dict] = {}
         self.checking = threading.Lock()
         self.known: dict[str, tuple[float, dict]] = {}  # az önce çözülen bağlantılar
         self.startup = ""  # tanılama raporundaki açılış süreleri
@@ -353,8 +362,16 @@ class Engine:
         follows = {row["id"]: {"title": "Liste", "choice": "best", "added": 0, "error": None} | row | {"checked": row["checked"] if number(row.get("checked")) else 0}
                    for row in lists if named(row, "id", "url") and isinstance(row.get("seen"), list)}
         self.settings.update({k: v for k, v in state["settings"].items() if k in self.settings and type(v) is type(self.settings[k])})
-        self.jobs, self.follows = jobs, follows
-        if len(jobs) < len(rows) or len(follows) < len(lists):
+        saved, presets = state.get("presets") or [], {}
+        for row in saved if isinstance(saved, list) else []:
+            try:
+                fit = self._read_preset(row)
+                fit["default"] = fit["default"] and not any(other["default"] for other in presets.values())
+                presets[str(row["id"])] = {"id": str(row["id"])} | fit
+            except (UserError, KeyError, TypeError, AttributeError):
+                continue
+        self.jobs, self.follows, self.presets = jobs, follows, presets
+        if len(jobs) < len(rows) or len(follows) < len(lists) or len(presets) < len(saved):
             print("Kayıttaki bozuk girdiler atlandı.", file=sys.stderr)
             self._keep_damaged()
 
@@ -374,7 +391,8 @@ class Engine:
                 for old in ended[: max(0, len(ended) - most)]:
                     self._drop_temp(old)
                     del self.jobs[old["id"]]
-            payload = {"settings": self.settings, "jobs": list(self.jobs.values()), "follows": list(self.follows.values())}
+            payload = {"settings": self.settings, "jobs": list(self.jobs.values()), "follows": list(self.follows.values()),
+                       "presets": list(self.presets.values())}
             try:
                 temp = self.state_file.with_suffix(".tmp")
                 write_private(temp, json.dumps(payload))  # yarım kalmış emoji de yazılabilsin diye ASCII
@@ -411,6 +429,7 @@ class Engine:
                 "js": bool(self.js),
                 "waiting": self._must_wait(),
                 "follows": [{k: v for k, v in f.items() if k != "seen"} for f in self.follows.values()],
+                "presets": [dict(p) for p in self.presets.values()],
                 "cookies": self.cookie_summary(),
                 "settings": dict(self.settings),
                 "ffmpeg": bool(self.ffmpeg),
@@ -633,16 +652,16 @@ class Engine:
         return f"{item['url']}#{item['item'] or ''}"
 
     def _check_choice(self, choice: object) -> str:
-        choice = str(choice)
-        if choice not in AUDIO_FORMATS and choice != "best" and not re.fullmatch(r"[1-9]\d{1,3}", choice):
-            raise UserError("Geçersiz kalite seçimi.")
+        choice = valid_choice(choice)
         if choice in AUDIO_FORMATS and not self.ffmpeg:
             raise UserError("Ses dönüştürmek için FFmpeg gerekiyor.")
         return choice
 
-    def follow(self, raw_url: object, choice: object) -> None:
+    def follow(self, raw_url: object, choice: object, subtitle: object = None, tags: object = None) -> None:
         """Listeyi takibe alır. Şu an listede olanlar indirilmez, yalnızca sonradan eklenenler indirilir."""
         url, choice = clean_url(raw_url), self._check_choice(choice)
+        if subtitle and not SUBTITLE_CODE.fullmatch(str(subtitle)):
+            raise UserError("Altyazı dili geçersiz.")
         if any(f["url"] == url for f in self.follows.values()):
             raise UserError("Bu listeyi zaten takip ediyorsun.")
         if len(self.follows) >= MAX_FOLLOWS:
@@ -658,10 +677,50 @@ class Engine:
                 raise UserError("Bu listeyi zaten takip ediyorsun.")
             item = {
                 "id": uuid.uuid4().hex[:12], "url": url, "title": found["title"][:300], "choice": choice,
+                "subtitle": str(subtitle) if subtitle else None, "tags": tags if isinstance(tags, bool) else None,
                 "seen": [self._item_key(i) for i in found["items"]], "checked": time.time(), "added": 0, "error": None,
                 "full": len(found["items"]) >= FOLLOW_SCAN,
             }
             self.follows[item["id"]] = item
+            self._save()
+
+    # ---------- ön ayarlar ----------
+    @staticmethod
+    def _read_preset(data: dict) -> dict:
+        """Yalnızca bilinen seçimler saklanır; yt-dlp'ye serbest komut yazılamaz."""
+        name = " ".join(clean_text(data.get("name")).split())[:40].strip()
+        if not name:
+            raise UserError("Ön ayara bir ad ver.")
+        choice = valid_choice(data.get("choice"))
+        subtitle = str(data.get("subtitle") or "")
+        if subtitle and not SUBTITLE_CODE.fullmatch(subtitle):
+            raise UserError("Altyazı dili geçersiz.")
+        return {"name": name, "choice": choice, "subtitle": "" if choice in AUDIO_FORMATS else subtitle,
+                "tags": data.get("tags") is True, "default": data.get("default") is True}
+
+    def save_preset(self, data: dict) -> None:
+        """Yeni ön ayar ekler; "id" verilmişse onu değiştirir."""
+        preset = self._read_preset(data)
+        self._check_choice(preset["choice"])
+        with self.lock:
+            key = str(data.get("id") or "")
+            if key and key not in self.presets:
+                raise UserError("Bu ön ayar artık yok.")
+            if any(row["name"].casefold() == preset["name"].casefold() for other, row in self.presets.items() if other != key):
+                raise UserError("Bu adda bir ön ayar zaten var.")
+            if not key and len(self.presets) >= MAX_PRESETS:
+                raise UserError(f"En fazla {MAX_PRESETS} ön ayar olabilir.")
+            if preset["default"]:
+                for row in self.presets.values():
+                    row["default"] = False
+            key = key or uuid.uuid4().hex[:12]
+            self.presets[key] = {"id": key} | preset
+            self._save()
+
+    def remove_preset(self, preset_id: object) -> None:
+        with self.lock:
+            if not self.presets.pop(str(preset_id), None):
+                raise UserError("Bu ön ayar artık yok.")
             self._save()
 
     def unfollow(self, follow_id: object) -> None:
@@ -686,7 +745,7 @@ class Engine:
                 if self.follows.get(item["id"]) is not item:
                     raise UserError("Bu liste artık takipte değil.")
                 for start in range(0, len(fresh), MAX_PLAYLIST):
-                    self.add(fresh[start:start + MAX_PLAYLIST], item["choice"], group=item["title"])
+                    self.add(fresh[start:start + MAX_PLAYLIST], item["choice"], subtitle=item.get("subtitle"), group=item["title"], tags=item.get("tags"))
             except UserError as error:
                 with self.lock:
                     item.update(checked=time.time(), error=str(error))
@@ -819,12 +878,13 @@ class Engine:
         return start or 0, end
 
     def add(self, items: object, choice: object, start: object = None, end: object = None, subtitle: object = None,
-            group: object = None, force: bool = False, public_only: bool = False) -> dict:
+            group: object = None, force: bool = False, public_only: bool = False, tags: object = None) -> dict:
+        """tags verilmezse Ayarlar'daki etiket seçimi geçerlidir."""
         clip = self._clip(start, end)
         if (clip or subtitle) and not self.ffmpeg:
             raise UserError("Kesit ve altyazı için FFmpeg gerekiyor.")
-        if (clip or subtitle) and (not isinstance(items, list) or len(items) != 1):
-            raise UserError("Kesit ve altyazı tek videoda kullanılabilir.")
+        if clip and (not isinstance(items, list) or len(items) != 1):
+            raise UserError("Kesit tek videoda kullanılabilir.")
         if clip and subtitle:
             raise UserError("Kesit alırken altyazı eklenemez.")
         if subtitle and not SUBTITLE_CODE.fullmatch(str(subtitle)):
@@ -853,6 +913,7 @@ class Engine:
                 "group": folder,
                 "force": force,
                 "subtitle": str(subtitle) if subtitle else None,
+                "tags": tags if isinstance(tags, bool) else None,
                 "status": "queued",
                 "percent": 0,
                 "speed": None,
@@ -948,7 +1009,7 @@ class Engine:
 
     def _job_options(self, job: dict, temp: Path) -> dict:
         choice = job["choice"]
-        tags = self.settings["tags"] and bool(self.ffmpeg)
+        tags = (self.settings["tags"] if job.get("tags") is None else job["tags"]) and bool(self.ffmpeg)
         post: list[dict] = []
         options = self._base_options() | {
             "paths": {"home": str(temp / "bitti"), "temp": str(temp)},

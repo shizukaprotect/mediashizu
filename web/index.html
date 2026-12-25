@@ -108,6 +108,19 @@
     </div>
   </section>
 
+  <section id="onayar" class="page narrow" hidden>
+    <a class="back" href="#ayarlar" data-t="nav.settings"><svg><use href="#i-back"/></svg>Ayarlar</a>
+    <div class="panel flush">
+      <div class="intro">
+        <h1 class="title" data-t="preset.title"><svg><use href="#i-gear"/></svg>Ön ayarlar</h1>
+        <p data-t="preset.about">Sık kullandığın seçimleri bir adla sakla, indirirken tek dokunuşla seç. Varsayılan ön ayar hazır seçili gelir ve tek dokunuşla indirmede kullanılır.</p>
+        <button type="button" class="outline" id="preset-new" data-t="preset.new">Yeni ön ayar</button>
+      </div>
+      <ul id="presets"></ul>
+      <p class="empty" id="no-presets" data-t="preset.empty">Henüz ön ayarın yok.</p>
+    </div>
+  </section>
+
   <section id="telefon" class="page narrow" hidden>
     <a class="back" href="#ayarlar" data-t="nav.settings"><svg><use href="#i-back"/></svg>Ayarlar</a>
     <div class="panel">
@@ -148,8 +161,9 @@
       <div class="panel flush groups">
         <a class="go" href="#telefon"><svg><use href="#i-phone"/></svg><span data-t="phone.title">Telefon bağla<small data-t="set.phone-note">Aynı Wi-Fi'daki telefondan kullan</small></span><svg><use href="#i-next"/></svg></a>
         <details class="group">
-          <summary><svg><use href="#i-down"/></svg><span data-t="set.download">İndirme<small data-t="set.download-note">Etiket, hız, saat, takip edilen listeler</small></span></summary>
+          <summary><svg><use href="#i-down"/></svg><span data-t="set.download">İndirme<small data-t="set.download-note">Ön ayarlar, etiket, hız, takip edilen listeler</small></span></summary>
           <div>
+        <a class="go plain" href="#onayar"><span data-t="preset.title">Ön ayarlar</span><svg><use href="#i-next"/></svg></a>
         <label class="switch"><input name="tags" type="checkbox" role="switch"><span data-t="set.tags">Dosyaya başlık, sanatçı ve kapak ekle</span></label>
         <label class="switch"><input name="lists" type="checkbox" role="switch"><span data-t="set.lists">Listeleri kendi klasörüne indir</span></label>
           <label class="switch"><input name="timed" type="checkbox" role="switch"><span data-t="set.timed">Yalnızca belirli saatlerde indir</span></label>
@@ -240,6 +254,19 @@
   <div id="studio-options"></div>
   <p id="studio-error" role="alert" hidden></p>
   <button class="primary" id="studio-go"></button>
+</dialog>
+<dialog id="preset" aria-labelledby="preset-title">
+  <form id="preset-form">
+    <h2 id="preset-title" class="title"></h2>
+    <label><span class="tag" data-t="preset.name">Ad</span><input name="name" type="text" autocomplete="off" maxlength="40" required></label>
+    <label><span class="tag" data-t="preset.quality">Kalite veya ses biçimi</span><select name="choice"></select></label>
+    <label id="preset-subtitle"><span class="tag" data-t="preset.subtitle">Altyazı (varsa eklenir)</span><select name="subtitle"></select></label>
+    <label class="switch"><input name="tags" type="checkbox" role="switch"><span data-t="preset.tags">Başlık, sanatçı ve kapak ekle</span></label>
+    <label class="switch"><input name="default" type="checkbox" role="switch"><span data-t="preset.default">Varsayılan olsun</span></label>
+    <p id="preset-error" role="alert" hidden></p>
+    <button class="primary" data-t="set.save">Kaydet</button>
+    <button type="button" class="ghost" id="preset-cancel" data-t="common.cancel">Vazgeç</button>
+  </form>
 </dialog>
 <dialog id="ask" aria-labelledby="ask-title">
   <h2 id="ask-title" class="title"></h2>

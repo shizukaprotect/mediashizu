@@ -692,6 +692,69 @@ class EngineTest(unittest.TestCase):
             first.stdout.close()
         self.assertEqual(subprocess.run(second, capture_output=True, text=True).stdout.strip(), "True")
 
+    # ---------- ön ayarlar ----------
+    def test_presets_are_checked_and_kept(self):
+        self.engine.save_preset({"name": "  Müzik\n arşivi ", "choice": "mp3-320", "subtitle": "tr", "tags": True, "default": True, "exec": "rm"})
+        self.engine.save_preset({"name": "Dizi", "choice": "720", "subtitle": "en-GB", "default": True})
+        music, series = self.engine.snapshot()["presets"]
+        self.assertEqual(music, {"id": music["id"], "name": "Müzik arşivi", "choice": "mp3-320", "subtitle": "", "tags": True, "default": False})
+        self.assertEqual((series["subtitle"], series["tags"], series["default"]), ("en-GB", False, True))
+        for bad in ({"name": ""}, {"name": "x", "choice": "bv*+ba --exec x"}, {"name": "x", "choice": None}, {"name": "x", "choice": "720", "subtitle": "all,-x"},
+                    {"name": "x", "choice": "best", "id": "yok"}, {"name": "MÜZİK ARŞİVİ".replace("İ", "i"), "choice": "best"}):
+            with self.assertRaises(engine.UserError, msg=bad):
+                self.engine.save_preset(bad)
+        self.engine.save_preset(series | {"name": "Dizi", "choice": "1080"})
+        again = engine.Engine()
+        self.assertEqual([p["choice"] for p in again.snapshot()["presets"]], ["mp3-320", "1080"])
+        again.remove_preset(music["id"])
+        with self.assertRaises(engine.UserError):
+            again.remove_preset(music["id"])
+        with mock.patch.object(engine, "MAX_PRESETS", 1), self.assertRaises(engine.UserError):
+            again.save_preset({"name": "Bir daha", "choice": "best"})
+
+    def test_damaged_presets_do_not_lose_the_rest(self):
+        self.asleep()
+        self.add()
+        self.engine.save_preset({"name": "Bir", "choice": "best", "default": True})
+        state = json.loads(self.engine.state_file.read_text())
+        good = state["presets"][0]
+        state["presets"] += [None, {"id": "a", "name": "x", "choice": "--exec"}, {"name": "kimliksiz", "choice": "best"}, good | {"id": "b", "name": "İki"}]
+        self.engine.state_file.write_text(json.dumps(state))
+        again = engine.Engine()
+        self.assertEqual([(p["name"], p["default"]) for p in again.presets.values()], [("Bir", True), ("İki", False)])
+        self.assertEqual(len(again.jobs), 1)
+        del state["presets"]  # 0.9.0 ve öncesinin kaydı
+        self.engine.state_file.write_text(json.dumps(state))
+        again = engine.Engine()
+        self.assertEqual((again.presets, len(again.jobs)), ({}, 1))
+
+    def test_choices_belong_to_the_download(self):
+        self.asleep()
+        self.engine.settings["tags"], self.engine.ffmpeg = True, "ffmpeg"
+        self.add("1.mp4")
+        self.add("2.mp4", tags=False)
+        self.engine.add([{"url": self.base + n} for n in ("3.mp4", "4.mp4")], "720", subtitle="tr")  # listede de geçerli
+        with self.assertRaises(engine.UserError):
+            self.engine.add([{"url": self.base + n} for n in ("5.mp4", "6.mp4")], "720", start=5)
+        jobs = list(self.engine.jobs.values())
+        keys = [[p["key"] for p in self.engine._job_options(job, ROOT / "is")["postprocessors"]] for job in jobs]
+        self.assertEqual(keys, [["FFmpegMetadata"], [], *[["FFmpegMetadata", "FFmpegEmbedSubtitle"]] * 2])
+        self.engine.settings["tags"] = False  # seçim yapılmamış indirme Ayarlar'a uyar
+        self.assertEqual(self.engine._job_options(jobs[0], ROOT / "is")["postprocessors"], [])
+        del jobs[0]["tags"]  # eski kayıt
+        self.assertEqual(self.engine._job_options(jobs[0], ROOT / "is")["postprocessors"], [])
+
+    def test_followed_list_keeps_its_choices(self):
+        self.asleep()
+        entries = ["1.mp4"]
+        fake = lambda *args: {"kind": "list", "title": "K", "items": [{"url": self.base + n, "item": None, "title": n, "thumb": ""} for n in entries]}  # noqa: E731
+        with mock.patch.object(self.engine, "analyze", fake), mock.patch.object(self.engine, "ffmpeg", "ffmpeg"):
+            self.engine.follow(self.base + "liste", "720", "tr", False)
+            entries.append("2.mp4")
+            self.engine.check_follow(next(iter(self.engine.follows)))
+        job, = self.engine.jobs.values()
+        self.assertEqual((job["choice"], job["subtitle"], job["tags"]), ("720", "tr", False))
+
     def test_hours_window(self):
         for hours, clock, waits in (("01:00-07:00", "03:00", ""), ("01:00-07:00", "07:00", "hours"),
                                     ("23:00-06:00", "23:30", ""), ("23:00-06:00", "05:59", ""), ("23:00-06:00", "12:00", "hours")):
