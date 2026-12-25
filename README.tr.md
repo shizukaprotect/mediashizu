@@ -19,7 +19,7 @@ ilerlemenle birlikte denizde yüzer, hepsi bitince suya dalar.
 
 <img src="docs/assets/readme/shizu.gif" width="100%" alt="Yüzde artarken Shizu yüzüyor, sonunda suya dalıyor">
 
-> **Erken sürüm.** İndirme motorunun otomatik testleri var, ama Android uygulaması farklı telefonlarda
+> **Bilgin olsun.** İndirme motorunun otomatik testleri var, ama Android uygulaması farklı telefonlarda
 > düzenli olarak denenmedi. Arayüz Türkçe ve İngilizcedir.
 
 <a id="ekranlar"></a>

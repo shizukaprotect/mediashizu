@@ -19,7 +19,7 @@ another Android app, and the file goes straight from the site to your device. Wh
 
 <img src="docs/assets/readme/shizu.gif" width="100%" alt="Shizu swims while the percentage grows, then dives into the water">
 
-> **Early version.** The download engine has automated tests, but the Android app has not been tested
+> **Good to know.** The download engine has automated tests, but the Android app has not been tested
 > systematically on different phones. The interface is in English and Turkish.
 
 <a id="screens"></a>
