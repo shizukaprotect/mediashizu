@@ -1,5 +1,9 @@
 name: APK
 
+# main'e giden her gönderimde testler çalışır ve APK derlenir. Yayımlama yalnızca engine.py
+# içindeki VERSION daha önce yayımlanmamışsa yapılır: küçük değişiklikler birikir, sürüm
+# numarası değişince tek güncelleme olarak çıkar. Elle başlatılınca aynı sürüm yeniden yayımlanır.
+
 on:
   workflow_dispatch:
   push:
@@ -33,6 +37,7 @@ jobs:
     outputs:
       version: ${{ steps.names.outputs.version }}
       signed: ${{ steps.names.outputs.signed }}
+      released: ${{ steps.released.outputs.released }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -74,6 +79,16 @@ jobs:
           done
           (cd apk && sha256sum *.apk > SHA256SUMS)
           cat apk/SHA256SUMS
+      - name: Bu sürüm yayımlandı mı
+        id: released
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.names.outputs.version }}
+        run: |
+          # Sorgu başarısız olursa adım da başarısız olur, "yayımlanmamış" sayılmaz.
+          count=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq "map(select(.ref == \"refs/tags/$TAG\")) | length")
+          if [ "$count" = 0 ]; then released=false; else released=true; echo "::notice::$TAG daha önce yayımlandı. Yeni sürüm için engine.py içindeki VERSION değişmeli."; fi
+          echo "released=$released" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: apk
@@ -83,7 +98,9 @@ jobs:
   publish:
     needs: build
     # Herkesin bildiği test anahtarıyla imzalı APK yayımlanmaz.
-    if: needs.build.outputs.signed == 'true'
+    if: >-
+      needs.build.outputs.signed == 'true' && github.ref == 'refs/heads/main' &&
+      (needs.build.outputs.released == 'false' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -101,7 +118,7 @@ jobs:
           SIGNED: ${{ needs.build.outputs.signed }}
         run: |
           tag="v$VERSION"
-          # Aynı sürüm yeniden derlenirse eskisinin üstüne yazılmaz.
+          # Aynı sürüm elle yeniden yayımlanırsa eskisinin üstüne yazılmaz.
           if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then tag="$tag-$GITHUB_RUN_NUMBER"; fi
           notes="Çoğu telefon için MediaShizu.apk dosyasını indir. Dosyaların özeti SHA256SUMS içindedir."
           # Gizli imza anahtarı eklenene kadar ön sürüm olarak işaretlenir (SECURITY.md).
