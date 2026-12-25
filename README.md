@@ -240,4 +240,4 @@ package [youtubedl-android](https://github.com/yausername/youtubedl-android) and
 
 **Source code.** The source of a MediaShizu release is this repository at the tag of that release. The Python,
 FFmpeg and QuickJS files in the APK come unchanged from youtubedl-android 0.18.1. The full list is in
-[`LICENSE-3RDPARTY.md`](LICENSE-3RDPARTY.md), and the licence texts can also be read in the app under *Ayarlar*.
+[`LICENSE-3RDPARTY.md`](LICENSE-3RDPARTY.md), and the licence texts can also be read in the app under *Settings*.
