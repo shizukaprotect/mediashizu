@@ -55,6 +55,12 @@ NAMES = ("title", "uploader-title", "date-title")
 FOLDERS = ("", "site", "uploader")
 MAX_LEAD = 50  # adın önüne eklenen bölüm; başlık da bu kadar kısalır, toplam uzunluk değişmez (bayt)
 KNOWN_FOR = 20 * 60  # çözülen bağlantı bu kadar saniye yeniden çözülmeden indirilir
+# Dosya adına veya listeye kalıcı olarak yazılan sözler. Dil, isteği gönderen arayüzünkidir ve indirmeyle saklanır:
+# arayüz dili sonradan değişse de yarım kalan veya yeniden inen dosyanın adı değişmez. Dili yazmayan eski kayıtlar Türkçedir.
+WORDS = {
+    "tr": {"untitled": "Adsız", "item": "{}. öğe", "list": "Liste", "audio": "ses", "end": "son", "seconds": "sn", "status": "Durum"},
+    "en": {"untitled": "Untitled", "item": "Item {}", "list": "Playlist", "audio": "audio", "end": "end", "seconds": "s", "status": "Status"},
+}
 FOLLOW_SCAN = 1000  # takip edilen listede bakılan öğe sayısı
 FOLLOW_EVERY = 6 * 3600
 AUDIO_FORMATS = {"mp3-320": ("mp3", "320"), "mp3-192": ("mp3", "192"), "m4a": ("m4a", None)}
@@ -72,6 +78,31 @@ TRANSIENT = re.compile(
     r"timed out|timeout|connection|network|getaddrinfo|name resolution|resolve|unreachable|reset by peer"
     r"|incomplete ?read|bytes read|temporar|http error (50[0234]|429)|too many requests", re.I)
 parts.install()
+
+
+def words(language: object) -> dict[str, str]:
+    return WORDS["en" if language == "en" else "tr"]
+
+
+def console_language() -> str:
+    """Konsol yazılarının dili sistemin dilidir; arayüzdeki gibi, Türkçe ve İngilizce dışındaki dillerde Türkçedir."""
+    code = os.environ.get("MEDIASHIZU_LANGUAGE", "")  # Android uygulaması verir
+    if not code and os.name == "nt":
+        import ctypes
+
+        code = "en" if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 9 else "tr"
+    if IS_TERMUX and not code:  # Termux telefonun dilini bildirmez, LANG hep İngilizcedir; termux.sh telefona sorar
+        return "tr"
+    code = code or next((value for name in ("LC_ALL", "LC_MESSAGES", "LANG") if (value := os.environ.get(name))), "")
+    return "en" if re.match(r"en(?![a-z])", code, re.I) else "tr"
+
+
+CONSOLE = console_language()
+
+
+def spoken(turkish: str, english: str) -> str:
+    """Konsola ve günlük dosyasına yazılanlar arayüzden geçmez, burada iki dilde durur."""
+    return english if CONSOLE == "en" else turkish
 
 
 def adopt_old_data() -> None:
@@ -464,7 +495,7 @@ class Engine:
             except FileNotFoundError:
                 continue
             except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-                print(f"Kayıt okunamadı ({source.name}): {error!r}", file=sys.stderr)
+                print(spoken("Kayıt okunamadı", "Could not read the saved state") + f" ({source.name}): {error!r}", file=sys.stderr)
                 if source == self.state_file:
                     self._keep_damaged()
                 continue
@@ -519,7 +550,7 @@ class Engine:
                 continue
         self.jobs, self.follows, self.presets = jobs, follows, presets
         if len(jobs) < len(rows) or len(follows) < len(lists) or len(presets) < len(saved):
-            print("Kayıttaki bozuk girdiler atlandı.", file=sys.stderr)
+            print(spoken("Kayıttaki bozuk girdiler atlandı.", "Damaged entries in the saved state were skipped."), file=sys.stderr)
             self._keep_damaged()
 
     def busy(self) -> bool:
@@ -547,7 +578,7 @@ class Engine:
                     os.replace(self.state_file, self.backup_file)
                 temp.replace(self.state_file)
             except OSError as error:  # disk doluysa bile kuyruk işlemeye devam etmeli
-                print(f"Kayıt yazılamadı: {error}", file=sys.stderr)
+                print(spoken("Kayıt yazılamadı", "Could not save the state") + f": {error}", file=sys.stderr)
 
     def _save_twice(self) -> None:
         """Yedek dosya bir önceki kaydı tutar; ikinci yazışta özel indirme oradan da çıkar."""
@@ -657,7 +688,7 @@ class Engine:
         try:
             yt_dlp.YoutubeDL({"quiet": True, "logger": QuietLogger()}).close()
         except Exception as error:  # yalnızca hızlandırma, olmazsa ilk bağlantıda yüklenir
-            print(f"Ön yükleme yapılamadı: {error!r}", file=sys.stderr)
+            print(spoken("Ön yükleme yapılamadı", "Could not preload") + f": {error!r}", file=sys.stderr)
 
     def without_paths(self, text: object) -> str:
         for path in (self.settings["folder"], str(DATA_DIR), str(Path.home())):
@@ -819,7 +850,8 @@ class Engine:
             raise UserError("Ses dönüştürmek için FFmpeg gerekiyor.")
         return choice
 
-    def follow(self, raw_url: object, choice: object, subtitle: object = None, tags: object = None, sponsors: object = None) -> None:
+    def follow(self, raw_url: object, choice: object, subtitle: object = None, tags: object = None, sponsors: object = None,
+               language: object = "tr") -> None:
         """Listeyi takibe alır. Şu an listede olanlar indirilmez, yalnızca sonradan eklenenler indirilir."""
         url, choice = clean_url(raw_url), self._check_choice(choice)
         if subtitle and not SUBTITLE_CODE.fullmatch(str(subtitle)):
@@ -828,7 +860,7 @@ class Engine:
             raise UserError("Bu listeyi zaten takip ediyorsun.")
         if len(self.follows) >= MAX_FOLLOWS:
             raise UserError(f"En fazla {MAX_FOLLOWS} liste takip edilebilir.")
-        found = self.analyze(url, True, FOLLOW_SCAN)
+        found = self.analyze(url, True, FOLLOW_SCAN, language=language)
         if found["kind"] != "list":
             raise UserError("Yalnızca listeler ve kanallar takip edilebilir.")
         if any(i["item"] for i in found["items"]):
@@ -842,7 +874,7 @@ class Engine:
                 "subtitle": str(subtitle) if subtitle else None, "tags": tags if isinstance(tags, bool) else None,
                 "sponsors": sponsors if isinstance(sponsors, bool) else None,
                 "seen": [self._item_key(i) for i in found["items"]], "checked": time.time(), "added": 0, "error": None,
-                "full": len(found["items"]) >= FOLLOW_SCAN,
+                "full": len(found["items"]) >= FOLLOW_SCAN, "language": "en" if language == "en" else "tr",
             }
             self.follows[item["id"]] = item
             self._save()
@@ -904,7 +936,7 @@ class Engine:
             if not item:
                 raise UserError("Bu liste artık takipte değil.")
             try:
-                found = self.analyze(item["url"], True, FOLLOW_SCAN)
+                found = self.analyze(item["url"], True, FOLLOW_SCAN, language=item.get("language"))
                 seen, items, tail = set(item["seen"]), found.get("items", []), []
                 fresh = [i for i in items if self._item_key(i) not in seen]
                 if item.get("full", len(seen) >= FOLLOW_SCAN) and len(fresh) < len(items):
@@ -914,7 +946,8 @@ class Engine:
                 if self.follows.get(item["id"]) is not item:
                     raise UserError("Bu liste artık takipte değil.")
                 for start in range(0, len(fresh), MAX_PLAYLIST):
-                    self.add(fresh[start:start + MAX_PLAYLIST], item["choice"], subtitle=item.get("subtitle"), group=item["title"], tags=item.get("tags"), sponsors=item.get("sponsors"))
+                    self.add(fresh[start:start + MAX_PLAYLIST], item["choice"], subtitle=item.get("subtitle"), group=item["title"], tags=item.get("tags"), sponsors=item.get("sponsors"),
+                             language=item.get("language"))
             except UserError as error:
                 with self.lock:
                     item.update(checked=time.time(), error=str(error))
@@ -933,12 +966,14 @@ class Engine:
         except UserError:
             pass
         except Exception as error:
-            print(f"Takip denetlenemedi: {error!r}", file=sys.stderr)
+            print(spoken("Takip denetlenemedi", "Could not check a followed playlist") + f": {error!r}", file=sys.stderr)
             with self.lock:
                 if follow_id in self.follows:
                     self.follows[follow_id].update(checked=time.time(), error="Denetlenemedi.")
 
-    def analyze(self, raw_url: object, whole_list: bool = False, limit: int = MAX_PLAYLIST, public_only: bool = False) -> dict:
+    def analyze(self, raw_url: object, whole_list: bool = False, limit: int = MAX_PLAYLIST, public_only: bool = False,
+                language: object = "tr") -> dict:
+        """language, sitenin başlık vermediği içeriğe yazılacak yedek başlığın dilidir."""
         url = clean_url(raw_url)
         if public_only and is_private(url):
             raise UserError(PRIVATE)
@@ -961,8 +996,8 @@ class Engine:
                 while len(self.known) > 12:
                     del self.known[next(iter(self.known))]
         if info.get("_type") in ("playlist", "multi_video"):
-            return self._describe_list(url, info)
-        return self._describe_single(url, info, whole_list)
+            return self._describe_list(url, info, language)
+        return self._describe_single(url, info, whole_list, language)
 
     @staticmethod
     def _thumb(info: dict) -> str:
@@ -971,7 +1006,7 @@ class Engine:
         thumbs = [t for t in info.get("thumbnails") or [] if t.get("url")]
         return thumbs[-1]["url"] if thumbs else ""
 
-    def _describe_list(self, url: str, info: dict) -> dict:
+    def _describe_list(self, url: str, info: dict, language: object = "tr") -> dict:
         items = []
         outside = not is_private(url, resolve=False)
         for index, entry in enumerate(info.get("entries") or [], 1):
@@ -984,7 +1019,7 @@ class Engine:
                 "url": entry["url"] if is_link else url,
                 # Aynı sayfadaki birden çok medya, sıra numarasıyla indirilir.
                 "item": None if is_link else index,
-                "title": entry.get("title") or f"{index}. öğe",
+                "title": entry.get("title") or words(language)["item"].format(index),
                 "duration": entry.get("duration"),
                 "thumb": self._thumb(entry),
             })
@@ -993,14 +1028,14 @@ class Engine:
         return {
             "kind": "list",
             "url": url,
-            "title": info.get("title") or "Liste",
+            "title": info.get("title") or words(language)["list"],
             "author": info.get("uploader") or info.get("channel") or "",
             "items": items,
             "limited": len(items) >= MAX_PLAYLIST,
             "video": [1080, 720, 480, 360],
         }
 
-    def _describe_single(self, url: str, info: dict, whole_list: bool) -> dict:
+    def _describe_single(self, url: str, info: dict, whole_list: bool, language: object = "tr") -> dict:
         if info.get("is_live"):
             raise UserError("Canlı yayınlar yayın bitince indirilebilir.")
         formats = info.get("formats") or [info]
@@ -1023,7 +1058,7 @@ class Engine:
         return {
             "kind": "single",
             "url": url,
-            "title": info.get("title") or "Adsız",
+            "title": info.get("title") or words(language)["untitled"],
             "author": info.get("uploader") or info.get("channel") or ("" if info.get("extractor_key") == "Generic" else info.get("extractor_key")) or "",
             "duration": info.get("duration"),
             "thumb": self._thumb(info),
@@ -1049,7 +1084,7 @@ class Engine:
 
     def add(self, items: object, choice: object, start: object = None, end: object = None, subtitle: object = None,
             group: object = None, force: bool = False, public_only: bool = False, tags: object = None,
-            video: object = None, audio: object = None, sponsors: object = None, private: bool = False) -> dict:
+            video: object = None, audio: object = None, sponsors: object = None, private: bool = False, language: object = "tr") -> dict:
         """tags ve sponsors verilmezse Ayarlar'daki seçim geçerlidir. video ve audio, sitenin biçim kimlikleridir."""
         clip = self._clip(start, end)
         if private and public_only:  # dosyaya yalnızca listeden ulaşabildiği için telefonun işine yaramaz
@@ -1088,7 +1123,7 @@ class Engine:
                 "id": uuid.uuid4().hex[:12],
                 "url": clean_url(item.get("url")),
                 "item": index if isinstance(index, int) and index > 0 else None,
-                "title": clean_text(item.get("title")) or "Adsız",
+                "title": clean_text(item.get("title")) or words(language)["untitled"],
                 "thumb": clean_text(item.get("thumb"), 2000),
                 "choice": choice,
                 "clip": list(clip) if clip else None,
@@ -1096,6 +1131,7 @@ class Engine:
                 # Duraklatılmış indirme, ayar değişse de başladığı adla sürer.
                 "names": self.settings["names"],
                 "folders": "" if folder else self.settings["folders"],
+                "language": "en" if language == "en" else "tr",
                 "force": force,
                 "subtitle": str(subtitle) if subtitle else None,
                 "tags": tags if isinstance(tags, bool) else None,
@@ -1127,6 +1163,7 @@ class Engine:
                     repeated += 1
                     continue
                 if twin:  # aynı dosya listede iki kez durmasın
+                    job["language"] = twin.get("language", "tr")  # yenilenen dosyanın adı aynı kalır
                     job.update({k: v for k, v in (("fav", twin.get("fav")), ("old", twin["path"] or twin.get("old"))) if v})
                     del self.jobs[twin["id"]]
                     self._drop_temp(twin)
@@ -1237,7 +1274,7 @@ class Engine:
         options["playlist_items"] = str(job["item"] or 1)
         if choice in AUDIO_FORMATS:
             codec, bitrate = AUDIO_FORMATS[choice]
-            label = f"{bitrate}k" if bitrate else "ses"
+            label = f"{bitrate}k" if bitrate else words(job.get("language"))["audio"]
             options["format"] = exact("ba", audio) if audio else "ba[ext=m4a]/ba/b" if codec == "m4a" else "ba/b"
             post.append({"key": "FFmpegExtractAudio", "preferredcodec": codec, "preferredquality": bitrate})
             if tags:
@@ -1273,7 +1310,8 @@ class Engine:
             start, end = job["clip"]
             options["download_ranges"] = download_range_func([], [(start, float("inf") if end is None else end)])
             options["force_keyframes_at_cuts"] = True  # kesit tam istenen saniyede başlar
-            label += f", {start:g}-{'son' if end is None else format(end, 'g')} sn"
+            word = words(job.get("language"))
+            label += f", {start:g}-{word['end'] if end is None else format(end, 'g')} {word['seconds']}"
         if IS_ANDROID:
             options["windowsfilenames"] = True  # ortak depolama : ? * gibi karakterleri kabul etmez
         # Önüne bölüm eklenecekse başlık o kadar kısalır.
@@ -1360,7 +1398,7 @@ class Engine:
                 else:
                     job.update(status="error", error=explain(error), detail=raw_text(error)[:2000])
                     if not job.get("private"):  # Windows'ta bu satırlar günlük dosyasına yazılır
-                        print(f"İndirme hatası: {raw_text(error)[:300]}", file=sys.stderr)
+                        print(spoken("İndirme hatası", "Download error") + f": {raw_text(error)[:300]}", file=sys.stderr)
         finally:
             # Yarım parçalar durur; "Devam et" kaldığı yerden sürdürür.
             with self.lock:
@@ -1373,7 +1411,7 @@ class Engine:
             self._pump()
 
     # ---------- atölye ----------
-    def make(self, job_id: object, tool: object, start: object, value: object) -> None:
+    def make(self, job_id: object, tool: object, start: object, value: object, language: object = "tr") -> None:
         with self.lock:
             source = self._get(job_id)
             if source["status"] != "done":
@@ -1385,13 +1423,13 @@ class Engine:
                 tool, start, value = studio.check(tool, start, value)
             except studio.StudioError as error:
                 raise UserError(str(error)) from None
-            self._add_tool(source, tool, studio.TOOLS[tool], source["path"], start, value)
+            self._add_tool(source, tool, studio.TOOLS[tool], source["path"], start, value, "en" if language == "en" else "tr")
 
-    def _add_tool(self, source: dict, tool: str, label: str, path: str, start: float, value: int) -> None:
+    def _add_tool(self, source: dict, tool: str, label: str, path: str, start: float, value: int, language: str) -> None:
         job = {
             "id": uuid.uuid4().hex[:12], "url": source["url"], "item": source["item"], "title": source["title"],
             "thumb": source["thumb"], "choice": f"{tool}-{value}-{start:g}", "clip": None, "subtitle": None,
-            "group": source.get("group") or "", "place": source.get("place") or "", "tool": tool, "label": label, "source": path,
+            "group": source.get("group") or "", "place": source.get("place") or "", "tool": tool, "label": label, "source": path, "language": language,
             "start": start, "value": value, "status": "queued", "percent": 0, "speed": None, "eta": None, "size": None,
             "path": None, "error": None, "created": time.time(),
         }
@@ -1409,7 +1447,7 @@ class Engine:
         if not source.is_file():
             raise UserError("Kaynak dosya taşınmış veya silinmiş.")
         made = studio.make(self.ffmpeg, source, self._home(job), temp, job["tool"], job["start"], job["value"],
-                           progress, lambda: job["id"] in self.cancelled)
+                           progress, lambda: job["id"] in self.cancelled, words(job.get("language"))["status"])
         with self.lock:
             job.update(status="done", percent=100, path=str(made[0]), files=[str(p) for p in made],
                        size=sum(p.stat().st_size for p in made), error=None, detail=None)

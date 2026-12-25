@@ -69,7 +69,8 @@ def check(tool: object, start: object, value: object) -> tuple[str, float, int]:
     return tool, float(start or 0), value
 
 
-def make(ffmpeg: str, source: Path, folder: Path, work: Path, tool: str, start: float, value: int, progress, stopped) -> list[Path]:
+def make(ffmpeg: str, source: Path, folder: Path, work: Path, tool: str, start: float, value: int, progress, stopped,
+         status_name: str = "Durum") -> list[Path]:
     """İşlemi yapar ve oluşan dosyaları döndürür. Yarım dosyalar hedef klasöre hiç girmez."""
     info = probe(ffmpeg, source)
     if tool in ("status", "small") and not info["video"]:
@@ -114,7 +115,7 @@ def make(ffmpeg: str, source: Path, folder: Path, work: Path, tool: str, start: 
              "-force_key_frames", f"expr:gte(t,n_forced*{value})", "-f", "segment", "-segment_time", str(value),
              "-segment_time_delta", "0.05",  # tam sınırdaki kare yuvarlama yüzünden kaçmasın
              "-reset_timestamps", "1", "-segment_format_options", "movflags=+faststart", str(work / "p%03d.mp4")], length)
-        made, name, ending = sorted(work.glob("p*.mp4")), f"{stem} - Durum", ".mp4"
+        made, name, ending = sorted(work.glob("p*.mp4")), f"{stem} - {status_name}", ".mp4"
     elif tool == "audio":
         run(["-vn", "-map", "0:a:0", "-c:a", "libmp3lame", "-b:a", "192k", str(work / "p.mp3")], left)
         made, name, ending = [work / "p.mp3"], stem, ".mp3"

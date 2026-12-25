@@ -22,6 +22,8 @@
     <string name="start_previous">The update did not work, going back to the previous version…</string>
     <string name="start_failed">MediaShizu could not start. Take a screenshot of this text:\n\n%1$s</string>
     <string name="engine_stopped">The engine stopped (code %1$d)</string>
+    <string name="folder_failed">Could not create the folder: %1$s</string>
+    <string name="language">en</string>
     <string name="retry">Try again</string>
     <string name="no_app">No app was found to open this.</string>
     <string name="open_failed">Could not open the file: %1$s</string>

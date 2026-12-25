@@ -100,7 +100,7 @@ async function api(path, body) {
   try {
     response = await fetch("/api/" + path, body === undefined ? {} : {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-MediaShizu": "1" },
+      headers: { "Content-Type": "application/json", "X-MediaShizu": "1", "X-MediaShizu-Language": language },
       body: JSON.stringify(body),
     });
   } catch {
@@ -1377,6 +1377,8 @@ async function refreshState() {
   const before = new Map(state.jobs.map((job) => [job.id, job.status]));
   try {
     state = await api("state");
+    for (const job of state.jobs) job.title = fallbackTitle(job.title);
+    for (const item of state.follows || []) item.title = fallbackTitle(item.title, true);
     announce(state.jobs.filter((job) => ACTIVE.includes(before.get(job.id)) && !ACTIVE.includes(job.status)));
     if (state.private_done > finished) { // liste artık bilmediği için ayrıca haber verilir
       toast(t("private.done"), t("private.done-text"));
