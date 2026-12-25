@@ -697,7 +697,7 @@ class EngineTest(unittest.TestCase):
         self.engine.save_preset({"name": "  Müzik\n arşivi ", "choice": "mp3-320", "subtitle": "tr", "tags": True, "default": True, "exec": "rm"})
         self.engine.save_preset({"name": "Dizi", "choice": "720", "subtitle": "en-GB", "default": True})
         music, series = self.engine.snapshot()["presets"]
-        self.assertEqual(music, {"id": music["id"], "name": "Müzik arşivi", "choice": "mp3-320", "subtitle": "", "tags": True, "default": False})
+        self.assertEqual(music, {"id": music["id"], "name": "Müzik arşivi", "choice": "mp3-320", "subtitle": "", "tags": True, "sponsors": False, "default": False})
         self.assertEqual((series["subtitle"], series["tags"], series["default"]), ("en-GB", False, True))
         for bad in ({"name": ""}, {"name": "x", "choice": "bv*+ba --exec x"}, {"name": "x", "choice": None}, {"name": "x", "choice": "720", "subtitle": "all,-x"},
                     {"name": "x", "choice": "best", "id": "yok"}, {"name": "MÜZİK ARŞİVİ".replace("İ", "i"), "choice": "best"}):
@@ -800,6 +800,71 @@ class EngineTest(unittest.TestCase):
             paths.append(self.place(list(self.engine.jobs.values())[-1]))
         self.assertNotEqual(paths[0], paths[1])
         self.assertEqual(paths[0], paths[2])
+
+    # ---------- sponsor bölümleri ----------
+    def steps(self, job):
+        return [step["key"] for step in self.engine._job_options(job, ROOT / "is")["postprocessors"]]
+
+    def test_sponsors_are_skipped_only_when_asked(self):
+        self.asleep()
+        self.engine.settings["tags"], self.engine.ffmpeg, self.engine.probe = True, "ffmpeg", True
+        item = [{"url": self.base + "a.mp4"}]
+        last = lambda: list(self.engine.jobs.values())[-1]  # noqa: E731
+        self.engine.add(item, "720", subtitle="tr")
+        self.assertEqual(self.steps(last()), ["FFmpegMetadata", "FFmpegEmbedSubtitle"])  # kapalıyken hiçbir adım değişmez
+        self.engine.add(item, "720", subtitle="tr", sponsors=True)
+        self.assertEqual(self.steps(last()), ["SponsorBlock", "FFmpegEmbedSubtitle", "ModifyChapters", "FFmpegMetadata"])
+        first, *_, cut, _ = self.engine._job_options(last(), ROOT / "is")["postprocessors"]
+        self.assertEqual(first, {"key": "SponsorBlock", "categories": ["sponsor"], "when": "after_filter"})
+        self.assertEqual(cut, {"key": "ModifyChapters", "remove_sponsor_segments": ["sponsor"]})
+        self.engine.update_settings({"sponsors": True})
+        self.engine.add(item, "mp3-320")
+        self.assertEqual(self.steps(last()), ["SponsorBlock", "FFmpegExtractAudio", "ModifyChapters", "FFmpegThumbnailsConvertor", "FFmpegMetadata", "EmbedThumbnail"])
+        self.engine.add(item, "720", start=5)
+        self.assertNotIn("SponsorBlock", self.steps(last()))
+        self.engine.add(item, "720", sponsors=False)
+        self.assertNotIn("ModifyChapters", self.steps(last()))
+        self.assertIn("Sponsor bölümleri", engine.explain(engine.DownloadError("SponsorBlock: connection timed out")))
+
+    def test_sponsors_need_probe_and_the_owner(self):
+        self.asleep()
+        self.assertFalse(self.engine.settings["sponsors"])
+        self.engine.ffmpeg, self.engine.probe = "ffmpeg", False
+        item = [{"url": "https://example.com/a.mp4"}]
+        for run in (lambda: self.engine.update_settings({"sponsors": True}), lambda: self.engine.add(item, "720", sponsors=True),
+                    lambda: self.engine.save_preset({"name": "x", "choice": "720", "sponsors": True})):
+            with self.assertRaisesRegex(engine.UserError, "ffprobe"):
+                run()
+        self.engine.probe = True
+        with mock.patch.object(engine, "is_private", return_value=False):
+            with self.assertRaises(engine.UserError):  # telefon, sahibinin açmadığı bir hizmete bağlatamaz
+                self.engine.add(item, "720", sponsors=True, public_only=True)
+            self.engine.save_preset({"name": "x", "choice": "720", "sponsors": True})
+            self.assertEqual(self.engine.add(item, "720", sponsors=True, public_only=True)["added"], 1)
+        folder = ROOT / "arac"
+        folder.mkdir(exist_ok=True)
+        for name in ("libffmpeg.so", "libffprobe.so"):
+            self.assertFalse(engine.has_probe(str(folder / "libffmpeg.so")))
+            (folder / name).write_bytes(b"")
+        self.assertTrue(engine.has_probe(str(folder / "libffmpeg.so")))
+        self.assertFalse(engine.has_probe(None))
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg yok")
+    def test_joining_works_but_lists_stay_closed(self):
+        """yt-dlp'nin kesme adımındaki komut: birleştirme dosyası açılır, internet listesi yine açılmaz."""
+        folder = ROOT / "kes"
+        folder.mkdir(exist_ok=True)
+        source = folder / "a.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=d=9:s=320x180", "-g", "25", str(source)], check=True)
+        (folder / "l.m3u8").write_text(f"#EXTM3U\n#EXT-X-TARGETDURATION:9\n#EXTINF:9,\n{source}\n#EXT-X-ENDLIST\n")
+
+        def join(name):
+            (folder / "x.concat").write_text(f"ffconcat version 1.0\nfile 'file:{folder / name}'\noutpoint 3\nfile 'file:{folder / name}'\ninpoint 6\n")
+            return subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", *engine.studio.SAFE_JOIN, "-i", str(folder / "x.concat"),
+                                   "-c", "copy", str(folder / "b.mp4")], capture_output=True).returncode
+        self.assertEqual(join("a.mp4"), 0)
+        self.assertAlmostEqual(engine.studio.probe("ffmpeg", folder / "b.mp4")["duration"], 6, delta=.3)
+        self.assertNotEqual(join("l.m3u8"), 0)
 
     # ---------- dosya adları ----------
     INFO = {"uploader": "Örnek / Kanal: \"1\"", "upload_date": "20260315", "webpage_url": "https://www.example.com:8080/izle?v=1"}

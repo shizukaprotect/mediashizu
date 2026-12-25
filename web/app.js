@@ -237,7 +237,7 @@ function subtitleSelect(select, codes, chosen = "") {
   return select;
 }
 /** Seçimin isteğe yazılan bölümü; ses indirilirken altyazı eklenmez. */
-const presetRequest = ({ choice, subtitle, tags }) => ({ choice, subtitle: AUDIO_NAMES[choice] ? null : subtitle || null, tags });
+const presetRequest = ({ choice, subtitle, tags, sponsors }) => ({ choice, subtitle: AUDIO_NAMES[choice] ? null : subtitle || null, tags, sponsors });
 let editedPreset = "";
 function openPreset(preset, title = "preset.edit") {
   const form = $("preset-form").elements;
@@ -250,6 +250,7 @@ function openPreset(preset, title = "preset.edit") {
   subtitleSelect(form.subtitle, SUBTITLES, preset.subtitle || "");
   form.name.value = preset.name || "";
   form.tags.checked = Boolean(preset.tags);
+  form.sponsors.checked = Boolean(preset.sponsors);
   form.default.checked = Boolean(preset.default);
   $("preset-subtitle").hidden = Boolean(AUDIO_NAMES[preset.choice]);
   $("preset-error").hidden = true;
@@ -257,12 +258,12 @@ function openPreset(preset, title = "preset.edit") {
 }
 $("preset-form").elements.choice.onchange = ({ target }) => { $("preset-subtitle").hidden = Boolean(AUDIO_NAMES[target.value]); };
 $("preset-cancel").onclick = () => $("preset").close();
-$("preset-new").onclick = () => openPreset({ choice: remember("choice") || "1080", tags: state.settings.tags }, "preset.new");
+$("preset-new").onclick = () => openPreset({ choice: remember("choice") || "1080", tags: state.settings.tags, sponsors: state.settings.sponsors }, "preset.new");
 $("preset-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.target.elements;
   try {
-    await api("preset", { id: editedPreset, name: form.name.value, choice: form.choice.value, subtitle: form.subtitle.value, tags: form.tags.checked, default: form.default.checked });
+    await api("preset", { id: editedPreset, name: form.name.value, choice: form.choice.value, subtitle: form.subtitle.value, tags: form.tags.checked, sponsors: form.sponsors.checked, default: form.default.checked });
     $("preset").close();
     toast(t("preset.saved"), form.name.value.trim());
     await refreshState();
@@ -281,7 +282,7 @@ function renderPresets() {
   $("presets").replaceChildren(...presets().map((preset) => {
     const button = (label, onclick) => el("button", { className: "ghost", textContent: t(label), "aria-label": t("common.for", { label: t(label), title: preset.name }), onclick });
     const facts = [qualityName(preset.choice), preset.subtitle ? t("preset.subtitle-info", { language: languageName(preset.subtitle) }) : "",
-      preset.tags ? t("preset.tags-info") : "", preset.default ? t("preset.default-info") : ""];
+      preset.tags ? t("preset.tags-info") : "", preset.sponsors ? t("preset.sponsors-info") : "", preset.default ? t("preset.default-info") : ""];
     return el("li", { className: "follow" },
       el("div", {}, el("p", { className: "job-title", textContent: preset.name }), el("p", { className: "job-info", textContent: facts.filter(Boolean).join(" · ") })),
       button("preset.change", () => openPreset(preset)),
@@ -396,16 +397,18 @@ function showResult(data) {
     limitFormats();
   }
 
-  const toggle = (label, checked) => {
+  const toggle = (label, checked, note) => {
     const input = el("input", { type: "checkbox", role: "switch", checked: Boolean(checked) });
-    return [input, el("label", { className: "switch" }, input, el("span", { textContent: t(label) }))];
+    return [input, el("label", { className: "switch" }, input, el("span", {}, t(label), note ? el("small", { textContent: t(note) }) : ""))];
   };
   const [tags, tagsRow] = toggle("set.tags", state.settings.tags);
+  const [sponsors, sponsorsRow] = toggle("set.sponsors", state.settings.sponsors, "set.sponsors-note");
+  sponsorsRow.hidden = !state.probe;
   if (isList) extra.subtitle = subtitleSelect(el("select"), SUBTITLES);
   const chosen = () => box.querySelector("[name=choice]:checked").value;
   // Ayarlar'dakiyle aynı olan seçim gönderilmez; bağlı telefon ayarları bilmez.
   const decide = (input, setting) => (picked ? input.checked : state.remote || input.checked === Boolean(setting) ? null : input.checked);
-  const selection = () => ({ ...presetRequest({ choice: chosen(), subtitle: extra.subtitle?.value }), tags: decide(tags, state.settings.tags) });
+  const selection = () => ({ ...presetRequest({ choice: chosen(), subtitle: extra.subtitle?.value }), tags: decide(tags, state.settings.tags), sponsors: decide(sponsors, state.settings.sponsors) });
   const mark = (id) => { for (const chip of chips.children) chip.setAttribute("aria-pressed", String(chip.value === id)); };
   drawChips = () => {
     const pressed = chips.querySelector("[aria-pressed=true]")?.value;
@@ -427,14 +430,15 @@ function showResult(data) {
       else extra.subtitle.value = code || "";
     }
     tags.checked = preset.tags;
+    sponsors.checked = preset.sponsors;
     forgetPicture();
     mark(preset.id);
   }
   if (!state.remote) {
     const save = el("button", { type: "button", className: "outline", textContent: t("result.save-preset"),
-      onclick: () => openPreset({ choice: chosen(), subtitle: extra.subtitle?.value, tags: tags.checked }, "preset.new") });
+      onclick: () => openPreset({ choice: chosen(), subtitle: extra.subtitle?.value, tags: tags.checked, sponsors: sponsors.checked }, "preset.new") });
     const subtitles = isList ? el("label", {}, el("span", { className: "tag", textContent: t("preset.subtitle") }), extra.subtitle) : "";
-    box.append(el("details", { className: "extras more-options" }, el("summary", { textContent: t("result.more") }), el("div", {}, subtitles, tagsRow, save)));
+    box.append(el("details", { className: "extras more-options" }, el("summary", { textContent: t("result.more") }), el("div", {}, subtitles, tagsRow, sponsorsRow, save)));
   }
 
   start.onclick = attempt(async () => {
@@ -889,8 +893,8 @@ async function removeDone(job) {
   await refreshState();
 }
 
-async function downloadAgain({ url, item, title, thumb, choice, clip, subtitle, tags, video, audio, group }) {
-  await api("add", { items: [{ url, item, title, thumb }], choice, start: clip?.[0], end: clip?.[1], subtitle, tags, video, audio, group, force: true });
+async function downloadAgain({ url, item, title, thumb, choice, clip, subtitle, tags, video, audio, sponsors, group }) {
+  await api("add", { items: [{ url, item, title, thumb }], choice, start: clip?.[0], end: clip?.[1], subtitle, tags, video, audio, sponsors, group, force: true });
   await refreshState();
 }
 
@@ -1372,6 +1376,8 @@ async function refreshState() {
     document.querySelectorAll("[data-local]").forEach((node) => { node.hidden = state.remote; });
     document.querySelectorAll("[data-desktop]").forEach((node) => { node.hidden = Boolean(state.android); });
     document.querySelectorAll("[data-android]").forEach((node) => { node.hidden = !state.android; });
+    document.querySelectorAll("[data-probe]").forEach((node) => { node.hidden = state.probe !== false; });
+    document.querySelectorAll("form [name=sponsors]").forEach((node) => { node.disabled = state.probe === false && !node.checked; }); // açık kalmışsa kapatılabilsin
     $("paste").hidden = !(window.MediaShizuApp || navigator.clipboard?.readText);
     if (state.remote) setHealth("ok", t("health.connected"));
     else if (!state.ffmpeg) setHealth("bad", t("health.ffmpeg"));
@@ -1496,7 +1502,7 @@ for (const name of ["names", "folders"]) $("settings-form").elements[name].addEv
 
 function fillSettings() {
   const form = $("settings-form").elements;
-  const { folder, parallel, browser, tags, limit, connections, lists, wifi_only, hours, names, folders } = state.settings;
+  const { folder, parallel, browser, tags, limit, connections, lists, wifi_only, hours, names, folders, sponsors } = state.settings;
   form.folder.value = folder || "";
   form.parallel.value = parallel || 2;
   form.browser.value = browser || "";
@@ -1507,6 +1513,7 @@ function fillSettings() {
   form.names.value = names || "title";
   form.folders.value = folders || "";
   showNameExample();
+  form.sponsors.checked = Boolean(sponsors);
   form.wifi_only.checked = Boolean(wifi_only);
   form.timed.checked = Boolean(hours);
   if (hours) [form.from.value, form.until.value] = hours.split("-");
@@ -1525,7 +1532,7 @@ $("settings-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.target.elements;
   try {
-    await api("settings", { folder: form.folder.value, parallel: form.parallel.value, browser: form.browser.value, limit: form.limit.value, connections: form.connections.value, lists: form.lists.checked, names: form.names.value, folders: form.folders.value, wifi_only: form.wifi_only.checked,
+    await api("settings", { folder: form.folder.value, parallel: form.parallel.value, browser: form.browser.value, limit: form.limit.value, connections: form.connections.value, lists: form.lists.checked, names: form.names.value, folders: form.folders.value, sponsors: form.sponsors.checked, wifi_only: form.wifi_only.checked,
       hours: form.timed.checked ? `${form.from.value}-${form.until.value}` : "", tags: form.tags.checked });
     await refreshState();
     fillSettings();

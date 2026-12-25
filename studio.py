@@ -21,6 +21,8 @@ MEDIA_FORMATS = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,mp3,aac,ac3,eac3,ogg,flac
 SAFE_INPUT = ["-format_whitelist", MEDIA_FORMATS, "-protocol_whitelist", "file"]
 # İndirme sonrası adımlar altyazı, kapak ve bilgi dosyası da açar; oynatma listeleri (hls, dash, concat) yine kapalıdır.
 SAFE_EXTRAS = ["-format_whitelist", MEDIA_FORMATS + ",ffmetadata,srt,ass,webvtt,ttml,image2,mjpeg,jpeg_pipe,png_pipe,webp_pipe", "-protocol_whitelist", "file"]
+# yt-dlp kesilen bölümleri kendi yazdığı bir "concat" dosyasıyla birleştirir; o adımda bu biçim de açılır.
+SAFE_JOIN = ["-format_whitelist", MEDIA_FORMATS + ",concat", "-protocol_whitelist", "file"]
 MAX_PARTS = 20
 PLACING = threading.Lock()
 

@@ -171,6 +171,8 @@
         <label><span class="tag" data-t="set.folders">Alt klasör</span>
           <select name="folders" aria-describedby="name-example"><option value="" data-t="set.folders-none">Kullanma</option><option value="site" data-t="set.folders-site">Siteye göre</option><option value="uploader" data-t="set.folders-uploader">Yükleyene göre</option></select>
           <small id="name-example" role="status"></small><small data-t="set.names-note">Bundan sonra eklenen indirmelerde geçerlidir. Kendi klasörüne inen listelere alt klasör açılmaz.</small></label>
+        <label class="switch"><input name="sponsors" type="checkbox" role="switch"><span data-t="set.sponsors">Sponsor bölümlerini atla <small data-t="set.sponsors-note">Yalnızca YouTube'da çalışır. Bölümleri SponsorBlock (sponsor.ajay.app) adlı bağımsız hizmetten öğrenir: o hizmet IP adresini ve videonun kimliğinden üretilen 4 karakterlik bir kodu görür, bağlantıyı görmez. Kesit alırken uygulanmaz.</small></span></label>
+        <p class="note" data-probe hidden data-t="set.sponsors-probe">Bunun için ffprobe gerekiyor. FFmpeg'in tam sürümünü kurunca açılabilir.</p>
           <label class="switch"><input name="timed" type="checkbox" role="switch"><span data-t="set.timed">Yalnızca belirli saatlerde indir</span></label>
           <div id="hours" hidden>
             <label><span class="tag" data-t="set.from">Başlangıç</span><input name="from" type="time" value="01:00"></label>
@@ -267,6 +269,8 @@
     <label><span class="tag" data-t="preset.quality">Kalite veya ses biçimi</span><select name="choice"></select></label>
     <label id="preset-subtitle"><span class="tag" data-t="preset.subtitle">Altyazı (varsa eklenir)</span><select name="subtitle"></select></label>
     <label class="switch"><input name="tags" type="checkbox" role="switch"><span data-t="preset.tags">Başlık, sanatçı ve kapak ekle</span></label>
+    <label class="switch"><input name="sponsors" type="checkbox" role="switch"><span data-t="set.sponsors">Sponsor bölümlerini atla <small data-t="set.sponsors-note">Yalnızca YouTube'da çalışır. Bölümleri SponsorBlock (sponsor.ajay.app) adlı bağımsız hizmetten öğrenir: o hizmet IP adresini ve videonun kimliğinden üretilen 4 karakterlik bir kodu görür, bağlantıyı görmez. Kesit alırken uygulanmaz.</small></span></label>
+    <p class="note" data-probe hidden data-t="set.sponsors-probe">Bunun için ffprobe gerekiyor. FFmpeg'in tam sürümünü kurunca açılabilir.</p>
     <label class="switch"><input name="default" type="checkbox" role="switch"><span data-t="preset.default">Varsayılan olsun</span></label>
     <p id="preset-error" role="alert" hidden></p>
     <button class="primary" data-t="set.save">Kaydet</button>

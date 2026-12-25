@@ -92,6 +92,7 @@ class UserError(Exception):
 
 ERROR_HINTS = (
     (r"\bdrm\b", "Bu içerik DRM korumalı, indirilemez."),
+    (r"sponsorblock", "Sponsor bölümleri öğrenilemedi. Biraz sonra yeniden dene veya bu seçenek kapalıyken indir."),
     (r"unsupported url", "Bu site veya bağlantı desteklenmiyor."),
     (r"private", "Bu içerik gizli." + (" Erişimin varsa Ayarlar'dan çerez dosyanı ekle." if IS_ANDROID or IS_TERMUX else " Erişimin varsa Ayarlar'dan tarayıcı oturumunu seç.")),
     (r"not a bot|sign in|log ?in|login|cookies", "Site giriş istiyor. " + (
@@ -344,6 +345,14 @@ def find_ffmpeg() -> str | None:
     return str(target)
 
 
+def has_probe(ffmpeg: str | None) -> bool:
+    """yt-dlp sponsor bölümlerini kesmek için ffprobe ister ve onu FFmpeg'in yanında arar."""
+    if not ffmpeg:
+        return False
+    path = Path(ffmpeg)
+    return any(path.with_name(name).is_file() for name in (path.name.replace("ffmpeg", "ffprobe"), "ffprobe", "ffprobe.exe"))
+
+
 class QuietLogger:
     def debug(self, message): pass
     def info(self, message): pass
@@ -370,6 +379,7 @@ class Engine:
             "hours": "",
             "names": "title",
             "folders": "",
+            "sponsors": False,  # açıkken sponsor bölümleri kesilir, SponsorBlock hizmetine bağlanılır
         }
         self.follows: dict[str, dict] = {}
         self.presets: dict[str, dict] = {}
@@ -386,6 +396,7 @@ class Engine:
         self.backup_file = DATA_DIR / "state.bak"
         self.missing: tuple[float, set[str]] = (0, set())
         self.ffmpeg = find_ffmpeg()
+        self.probe = has_probe(self.ffmpeg)
         self.js = self._find_js()
         self._load()
         threading.Thread(target=self._watch, daemon=True).start()
@@ -517,6 +528,7 @@ class Engine:
                 "settings": dict(self.settings),
                 "examples": name_examples(),
                 "ffmpeg": bool(self.ffmpeg),
+                "probe": self.probe,
                 "engine": yt_dlp.version.__version__,
             }
 
@@ -562,7 +574,9 @@ class Engine:
                 if data[name] not in allowed:
                     raise UserError("Dosya adı veya klasör seçimi geçersiz.")
                 new[name] = data[name]
-        for name in ("tags", "lists", "wifi_only"):
+        if data.get("sponsors") is True:
+            self._need_probe()
+        for name in ("tags", "lists", "wifi_only", "sponsors"):
             if name in data:
                 new[name] = bool(data[name])
         with self.lock:
@@ -746,7 +760,7 @@ class Engine:
             raise UserError("Ses dönüştürmek için FFmpeg gerekiyor.")
         return choice
 
-    def follow(self, raw_url: object, choice: object, subtitle: object = None, tags: object = None) -> None:
+    def follow(self, raw_url: object, choice: object, subtitle: object = None, tags: object = None, sponsors: object = None) -> None:
         """Listeyi takibe alır. Şu an listede olanlar indirilmez, yalnızca sonradan eklenenler indirilir."""
         url, choice = clean_url(raw_url), self._check_choice(choice)
         if subtitle and not SUBTITLE_CODE.fullmatch(str(subtitle)):
@@ -767,11 +781,16 @@ class Engine:
             item = {
                 "id": uuid.uuid4().hex[:12], "url": url, "title": found["title"][:300], "choice": choice,
                 "subtitle": str(subtitle) if subtitle else None, "tags": tags if isinstance(tags, bool) else None,
+                "sponsors": sponsors if isinstance(sponsors, bool) else None,
                 "seen": [self._item_key(i) for i in found["items"]], "checked": time.time(), "added": 0, "error": None,
                 "full": len(found["items"]) >= FOLLOW_SCAN,
             }
             self.follows[item["id"]] = item
             self._save()
+
+    def _need_probe(self) -> None:
+        if not self.probe:
+            raise UserError("Sponsor bölümlerini atlamak için ffprobe gerekiyor. FFmpeg'in tam sürümünü kur.")
 
     # ---------- ön ayarlar ----------
     @staticmethod
@@ -785,12 +804,14 @@ class Engine:
         if subtitle and not SUBTITLE_CODE.fullmatch(subtitle):
             raise UserError("Altyazı dili geçersiz.")
         return {"name": name, "choice": choice, "subtitle": "" if choice in AUDIO_FORMATS else subtitle,
-                "tags": data.get("tags") is True, "default": data.get("default") is True}
+                "tags": data.get("tags") is True, "sponsors": data.get("sponsors") is True, "default": data.get("default") is True}
 
     def save_preset(self, data: dict) -> None:
         """Yeni ön ayar ekler; "id" verilmişse onu değiştirir."""
         preset = self._read_preset(data)
         self._check_choice(preset["choice"])
+        if preset["sponsors"]:
+            self._need_probe()
         with self.lock:
             key = str(data.get("id") or "")
             if key and key not in self.presets:
@@ -834,7 +855,7 @@ class Engine:
                 if self.follows.get(item["id"]) is not item:
                     raise UserError("Bu liste artık takipte değil.")
                 for start in range(0, len(fresh), MAX_PLAYLIST):
-                    self.add(fresh[start:start + MAX_PLAYLIST], item["choice"], subtitle=item.get("subtitle"), group=item["title"], tags=item.get("tags"))
+                    self.add(fresh[start:start + MAX_PLAYLIST], item["choice"], subtitle=item.get("subtitle"), group=item["title"], tags=item.get("tags"), sponsors=item.get("sponsors"))
             except UserError as error:
                 with self.lock:
                     item.update(checked=time.time(), error=str(error))
@@ -969,8 +990,8 @@ class Engine:
 
     def add(self, items: object, choice: object, start: object = None, end: object = None, subtitle: object = None,
             group: object = None, force: bool = False, public_only: bool = False, tags: object = None,
-            video: object = None, audio: object = None) -> dict:
-        """tags verilmezse Ayarlar'daki etiket seçimi geçerlidir. video ve audio, sitenin biçim kimlikleridir."""
+            video: object = None, audio: object = None, sponsors: object = None) -> dict:
+        """tags ve sponsors verilmezse Ayarlar'daki seçim geçerlidir. video ve audio, sitenin biçim kimlikleridir."""
         clip = self._clip(start, end)
         if (clip or subtitle) and not self.ffmpeg:
             raise UserError("Kesit ve altyazı için FFmpeg gerekiyor.")
@@ -989,6 +1010,11 @@ class Engine:
                 raise UserError("Bu işlem için FFmpeg gerekiyor.")
             if not isinstance(items, list) or len(items) != 1:
                 raise UserError("Biçim tek videoda seçilebilir.")
+        skip = (sponsors if isinstance(sponsors, bool) else self.settings["sponsors"]) and not clip  # kesitte süreler tutmaz
+        if skip:
+            if public_only and not self.settings["sponsors"] and not any(p["sponsors"] for p in self.presets.values()):
+                raise UserError("Bu seçenek yalnızca MediaShizu'nun çalıştığı cihazda açılabilir.")
+            self._need_probe()
         if not isinstance(items, list) or not 1 <= len(items) <= MAX_PLAYLIST:
             raise UserError("İndirilecek bir şey seç.")
         folder = safe_name(group) if group and self.settings["lists"] else ""
@@ -1014,6 +1040,7 @@ class Engine:
                 "tags": tags if isinstance(tags, bool) else None,
                 "video": video if video and choice not in AUDIO_FORMATS else None,
                 "audio": audio or None,
+                "sponsors": skip,
                 "status": "queued",
                 "percent": 0,
                 "speed": None,
@@ -1053,7 +1080,7 @@ class Engine:
     @staticmethod
     def _content_key(job: dict) -> tuple:
         """Bu alanları aynı olan indirmeler aynı dosyayı yeniler, farklı olanlar yan yana durur."""
-        return job["url"], job["item"], job.get("subtitle"), job.get("video"), job.get("audio")
+        return job["url"], job["item"], job.get("subtitle"), job.get("video"), job.get("audio"), bool(job.get("sponsors"))
 
     def _pump(self) -> None:
         with self.lock:
@@ -1132,7 +1159,7 @@ class Engine:
             "mediashizu_connections": self.settings["connections"],
             "updatetime": False,
             "postprocessors": post,
-            "postprocessor_args": {f"{name}+ffmpeg_i": studio.SAFE_EXTRAS for name in (
+            "postprocessor_args": {"modifychapters+ffmpeg_i": studio.SAFE_JOIN} | {f"{name}+ffmpeg_i": studio.SAFE_EXTRAS for name in (
                 "extractaudio", "merger", "metadata", "embedthumbnail", "embedsubtitle", "thumbnailsconvertor", "videoremuxer",
                 "fixupm3u8", "fixupm4a", "fixupstretched", "fixuptimestamp", "fixupduration", "fixupduplicatemoov")},
         }
@@ -1173,6 +1200,12 @@ class Engine:
             if job.get("subtitle"):
                 options.update(writesubtitles=True, subtitleslangs=[re.escape(job["subtitle"])])
                 post.append({"key": "FFmpegEmbedSubtitle"})
+        if job.get("sponsors") and not job.get("clip"):
+            # Bölümler inmeden önce sorulur, dosya hazır olunca kesilir: altyazıdan sonra, etiketlerden önce.
+            order = ["FFmpegExtractAudio", "FFmpegEmbedSubtitle", "ModifyChapters"]
+            post.append({"key": "ModifyChapters", "remove_sponsor_segments": ["sponsor"]})
+            post.sort(key=lambda step: order.index(step["key"]) if step["key"] in order else len(order))
+            post.insert(0, {"key": "SponsorBlock", "categories": ["sponsor"], "when": "after_filter"})
         if job.get("clip"):
             start, end = job["clip"]
             options["download_ranges"] = download_range_func([], [(start, float("inf") if end is None else end)])
@@ -1226,7 +1259,7 @@ class Engine:
 
         def on_post(event: dict) -> None:
             check()
-            if event["status"] == "started" and event.get("postprocessor") != "ThumbnailsConvertor":
+            if event["status"] == "started" and event.get("postprocessor") not in ("ThumbnailsConvertor", "SponsorBlock"):
                 with self.lock:
                     job.update(status="processing", speed=None, eta=None)
 
