@@ -120,6 +120,16 @@ class EngineTest(unittest.TestCase):
             setattr(Site, name, value)
         for name in ("data", "indirilen"):
             shutil.rmtree(ROOT / name, ignore_errors=True)
+        self.engines = []
+        start = engine.Engine.__init__
+
+        def remember(new, *args, **kwargs):
+            self.engines.append(new)
+            start(new, *args, **kwargs)
+
+        patch = mock.patch.object(engine.Engine, "__init__", remember)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.engine = engine.Engine()
         self.engine.settings["tags"] = False  # veri gerçek video değil, FFmpeg'e verilmez
 
@@ -128,7 +138,11 @@ class EngineTest(unittest.TestCase):
         until = time.time() + 20
         while self.engine.busy() and time.time() < until:
             time.sleep(.05)
-        time.sleep(.1)
+        # Arka planda kalan iş, aynı klasörü kullanan sonraki testin kaydına yazmasın. Yazma kilit
+        # altında yapılır; bu yüzden yarım kalan bir kayıt da burada bitmiş olur.
+        for old in self.engines:
+            with old.lock:
+                old._save = lambda: None
 
     def test_unwritable_state_does_not_block_queue(self):
         with mock.patch.object(engine.os, "replace", side_effect=OSError(28, "No space left on device")):
