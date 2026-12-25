@@ -1349,6 +1349,10 @@ function fillSettings() {
 $("settings-form").elements.timed.addEventListener("change", (event) => { $("hours").hidden = !event.target.checked; });
 // Adı olmayan alanlar, tema ve dil hemen uygulanır, kaydetmek gerekmez.
 $("settings-form").addEventListener("input", ({ target }) => { if (target.name && !["theme", "language"].includes(target.name)) $("save-bar").hidden = false; });
+$("discard").onclick = () => {
+  fillSettings();
+  document.querySelector('.bar nav a[href="#ayarlar"]').focus({ preventScroll: true });
+};
 $("settings-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.target.elements;
