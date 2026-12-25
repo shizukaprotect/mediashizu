@@ -20,7 +20,7 @@ ilerlemenle birlikte denizde yüzer, hepsi bitince suya dalar.
 <img src="docs/assets/readme/shizu.gif" width="100%" alt="Yüzde artarken Shizu yüzüyor, sonunda suya dalıyor">
 
 > **Erken sürüm.** İndirme motorunun otomatik testleri var, ama Android uygulaması farklı telefonlarda
-> düzenli olarak denenmedi. Arayüz şimdilik yalnızca Türkçe.
+> düzenli olarak denenmedi. Arayüz Türkçe ve İngilizcedir.
 
 <a id="ekranlar"></a>
 
@@ -70,6 +70,7 @@ ilerlemenle birlikte denizde yüzer, hepsi bitince suya dalar.
 <details>
 <summary><b>Dahası, Ayarlar altında</b></summary>
 
+- *Dil*: sistem, Türkçe veya İngilizce
 - *İndirme*: hız sınırı, aynı anda indirme, dosya başına bağlantı, yalnızca seçilen saatlerde indirme
 - *İndirme › Takip edilen listeler*: liste veya kanal takibi, yeni eklenenler kendiliğinden iner (uygulama açıkken 6 saatte bir bakılır)
 - *Yalnızca Wi-Fi'da indir* (Android)
@@ -206,7 +207,8 @@ python -m unittest discover -s tests      # testler, internet gerekmez
 | `android/` | Android uygulaması ve widget |
 | `tests/` | Otomatik testler |
 
-`main` dalına giden ve koda dokunan her gönderimde testler çalışır ve APK derlenir. Yayımlama yalnızca depoya gizli
+Koda dokunan her PR'da testler çalışır ve APK yayımlanmadan derlenir. `main` dalına giden gönderimde de aynısı
+yapılır. Yayımlama yalnızca depoya gizli
 imza anahtarı eklenmişse yapılır ([`SECURITY.md`](SECURITY.md)). `android/test.keystore` yalnızca kendi denemelerin içindir.
 
 <a id="belgeler"></a>

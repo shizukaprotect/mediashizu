@@ -1,0 +1,56 @@
+name: PR
+
+# Her PR'da testleri çalıştırır ve APK'yı derler. Hiçbir şey yayımlamaz: gizli imza anahtarını
+# görmez, yazma yetkisi yoktur. Yayımlama apk.yml'dedir ve yalnızca main'de başlar.
+on:
+  pull_request:
+    paths: ["android/**", "web/**", "*.py", "tests/**", "requirements.txt", ".github/workflows/pr.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          gradle-version: 8.7
+      - name: Derle (test anahtarıyla)
+        run: gradle -p android --no-daemon assembleRelease
+      - name: Denetle
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/34.* | tail -1)
+          for file in android/app/build/outputs/apk/release/*.apk; do
+            echo "== $file"
+            "$tools/apksigner" verify "$file"
+            if "$tools/aapt" dump badging "$file" | grep -q application-debuggable; then echo "Hata ayıklama açık: $file"; exit 1; fi
+            unzip -l "$file" | grep -E 'assets/mediashizu/(engine\.py|web/app\.js)$'
+            unzip -l "$file" | grep -E 'lib/.*(ffmpeg|ffprobe|python)'
+          done
