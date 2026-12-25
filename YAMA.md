@@ -9,6 +9,7 @@
 - **Dosya adı ve klasör:** dosya adının başına yükleyen veya tarih eklenebilir, inenler siteye ya da yükleyene göre alt klasörlere ayrılabilir. Ayarlar'da canlı örnek görünür. Varsayılan ad değişmedi, seçim yalnızca sonradan eklenen indirmelere uygulanır.
 - **Biçimi kendin seç:** tek videoda sitenin sunduğu görüntü ve ses biçimleri çözünürlük, kare hızı, kodek ve yaklaşık boyutla listelenir, istediğin ikisi birleştirilir. Aynı videonun farklı biçimleri yan yana saklanır.
 - **Sponsor bölümlerini atla:** YouTube videolarındaki sponsor bölümleri kesilebilir. Varsayılan olarak kapalıdır, çünkü açıkken SponsorBlock adlı bağımsız hizmete bağlanır. ffprobe ister, kesitlerde uygulanmaz.
+- **Özel indirme:** açıkken biten indirme listede, kayıtta ve tanılama raporunda yer almaz, dosyası klasörde kalır. Bağlı telefonda kullanılamaz.
 - Altyazı dili listelerde ve takip edilen listelerde de seçilebilir, olan videolara eklenir. Etiket ekleme seçimi tek bir indirme için değiştirilebilir.
 - Kaydedilmemiş ayar değişikliklerinden "Vazgeç" ile dönülebilir.
 

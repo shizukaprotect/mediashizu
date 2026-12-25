@@ -495,7 +495,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/analyze": lambda: engine.analyze(data.get("url"), data.get("whole_list") is True, public_only=self.remote),
             "/api/add": lambda: engine.add(
                 data.get("items"), data.get("choice"), data.get("start"), data.get("end"), data.get("subtitle"),
-                data.get("group"), data.get("force") is True, self.remote, data.get("tags"), data.get("video"), data.get("audio"), data.get("sponsors")),
+                data.get("group"), data.get("force") is True, self.remote, data.get("tags"), data.get("video"), data.get("audio"), data.get("sponsors"), data.get("private") is True),
             "/api/favorite": lambda: engine.favorite(data.get("id"), data.get("on")),
             "/api/pause-all": engine.pause_all,
             "/api/resume-all": engine.resume_all,
@@ -551,6 +551,8 @@ class RemoteHandler(Handler):
         state = self.engine.snapshot()
         jobs = []
         for job in state["jobs"]:
+            if job.get("private"):
+                continue
             shown = {name: job[name] for name in REMOTE_FIELDS if name in job}
             shown["files"] = [Path(path).name for path in job.get("files") or []]
             if job.get("error"):  # hata yazısında dosya yolu olabilir
