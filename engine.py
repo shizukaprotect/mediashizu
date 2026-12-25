@@ -342,6 +342,8 @@ def find_ffmpeg() -> str | None:
     if not target.exists() or target.stat().st_size != source.stat().st_size:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
+    if shutil.which("ffprobe"):  # ffprobe ayrıca kurulmuş; yt-dlp ikisini de adıyla bulabilsin
+        os.environ["PATH"] += os.pathsep + str(target.parent)
     return str(target)
 
 
@@ -351,6 +353,20 @@ def has_probe(ffmpeg: str | None) -> bool:
         return False
     path = Path(ffmpeg)
     return any(path.with_name(name).is_file() for name in (path.name.replace("ffmpeg", "ffprobe"), "ffprobe", "ffprobe.exe"))
+
+
+def in_different_folders(ffmpeg: str | None) -> bool:
+    """ffprobe FFmpeg'in yanında değil ama sistemin arama yolunda mı?
+
+    O zaman yt-dlp'ye tek bir yer söylenmez, ikisini de aynı yoldan kendisi bulur. Bulacağı FFmpeg bizim
+    kullandığımızla aynı dosya olmalıdır. Android'de programların yeri bellidir, arama yapılmaz.
+    """
+    if IS_ANDROID or not ffmpeg or has_probe(ffmpeg):
+        return False
+    found = [shutil.which(name) for name in ("ffmpeg", "ffprobe")]
+    if not all(found) or os.path.abspath(found[0]) != os.path.abspath(ffmpeg):
+        return False
+    return os.name != "nt" or all(path.lower().endswith(".exe") for path in found)  # Windows .cmd ve .bat dosyasını yalnızca adıyla başlatmaz
 
 
 class QuietLogger:
@@ -397,7 +413,7 @@ class Engine:
         self.private_done = 0  # açılıştan beri biten özel indirmeler; adları tutulmaz
         self.missing: tuple[float, set[str]] = (0, set())
         self.ffmpeg = find_ffmpeg()
-        self.probe = has_probe(self.ffmpeg)
+        self.probe = has_probe(self.ffmpeg) or in_different_folders(self.ffmpeg)
         self.js = self._find_js()
         self._load()
         threading.Thread(target=self._watch, daemon=True).start()
@@ -672,7 +688,7 @@ class Engine:
             "fragment_retries": 5,
             "js_runtimes": {"quickjs": {"path": os.environ.get("MEDIASHIZU_QJS")}} if IS_ANDROID else {"deno": {}, "node": {}},
         }
-        if self.ffmpeg:
+        if self.ffmpeg and not in_different_folders(self.ffmpeg):
             options["ffmpeg_location"] = self.ffmpeg
         if self.settings["browser"]:
             options["cookiesfrombrowser"] = (self.settings["browser"],)

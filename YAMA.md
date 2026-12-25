@@ -1,5 +1,15 @@
 # MediaShizu sürüm notları
 
+## Yayımlanmadı
+
+### Sponsor bölümleri
+
+- FFmpeg ile ffprobe bilgisayarda ayrı klasörlerdeyse de sponsor bölümleri atlanabilir. Eskiden ffprobe kurulu olduğu halde bulunamıyordu.
+
+### Altyazı
+
+### Dil
+
 ## 1.0.0
 
 - **İngilizce arayüz:** Ayarlar'daki "Dil" seçeneğiyle Sistem, Türkçe veya English seçilir, seçim hemen uygulanır. "Sistem" tarayıcının veya telefonun diline uyar, başka dillerde Türkçe açılır.

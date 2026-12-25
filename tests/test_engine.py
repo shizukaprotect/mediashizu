@@ -849,6 +849,58 @@ class EngineTest(unittest.TestCase):
         self.assertTrue(engine.has_probe(str(folder / "libffmpeg.so")))
         self.assertFalse(engine.has_probe(None))
 
+    def apart(self):
+        """FFmpeg ile ffprobe'un ayrı klasörlerde kurulu olduğu bir bilgisayar."""
+        tools = {name: shutil.which(name) for name in ("ffmpeg", "ffprobe")}
+        folders = {name: ROOT / f"ayri-{name}" for name in tools}
+        for name, folder in folders.items():
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / name).unlink(missing_ok=True)
+            (folder / name).symlink_to(tools[name])
+        path = mock.patch.dict(os.environ, PATH=os.pathsep.join(map(str, folders.values())))
+        path.start()
+        self.addCleanup(path.stop)
+        return folders
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg veya ffprobe yok")
+    def test_probe_is_found_in_another_folder(self):
+        folders = self.apart()
+        ffmpeg = str(folders["ffmpeg"] / "ffmpeg")
+        one = engine.Engine()
+        self.assertEqual((one.ffmpeg, one.probe), (ffmpeg, True))
+        self.assertNotIn("ffmpeg_location", one._base_options())
+        with mock.patch.object(engine, "IS_ANDROID", True):  # Android'de yer hep söylenir
+            self.assertFalse(engine.in_different_folders(ffmpeg))
+            self.assertEqual(one._base_options()["ffmpeg_location"], ffmpeg)
+        one.ffmpeg = str(ROOT / "baska" / "ffmpeg")  # yolda bulunan FFmpeg bizimki değilse tahmin edilmez
+        self.assertEqual(one._base_options()["ffmpeg_location"], one.ffmpeg)
+        (folders["ffmpeg"] / "ffprobe").symlink_to(folders["ffprobe"] / "ffprobe")  # yan yanaysa eskisi gibi
+        self.addCleanup((folders["ffmpeg"] / "ffprobe").unlink)
+        one = engine.Engine()
+        self.assertEqual((one.probe, one._base_options()["ffmpeg_location"]), (True, ffmpeg))
+        (folders["ffprobe"] / "ffprobe").unlink()
+        self.assertFalse(engine.in_different_folders(ffmpeg))
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg veya ffprobe yok")
+    def test_sponsors_are_cut_with_tools_in_different_folders(self):
+        """Gerçek yt-dlp ve FFmpeg ile: 9 saniyelik videodan 3 saniyelik bölüm kesilir."""
+        self.apart()
+        source = ROOT / "sponsorlu.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=d=9:s=320x180", "-f", "lavfi", "-i", "sine=d=9", "-g", "25", "-shortest", str(source)], check=True)
+        Site.data = source.read_bytes()
+        one = self.engine = engine.Engine()
+
+        def video(_, url):
+            return {"id": "abcdefghijk", "title": "Deneme", "duration": 9, "extractor": "youtube", "extractor_key": "Youtube",
+                    "formats": [{"format_id": "18", "url": self.base + "a.mp4", "ext": "mp4", "vcodec": "avc1", "acodec": "mp4a.40.2", "width": 320, "height": 180}]}
+        segment = {"segment": [3.0, 6.0], "category": "sponsor", "actionType": "skip", "videoDuration": 9.0, "UUID": "x", "videoID": "abcdefghijk"}
+        with mock.patch("yt_dlp.extractor.generic.GenericIE._real_extract", video), \
+                mock.patch("yt_dlp.postprocessor.sponsorblock.SponsorBlockPP._get_sponsor_segments", lambda *_: [segment]):
+            one.add([{"url": self.base + "izle", "title": "Deneme"}], "best", sponsors=True)
+            job = self.wait("done", "error")
+        self.assertEqual((job["status"], job["error"]), ("done", None))
+        self.assertAlmostEqual(engine.studio.probe("ffmpeg", Path(job["path"]))["duration"], 6, delta=.5)
+
     @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg yok")
     def test_joining_works_but_lists_stay_closed(self):
         """yt-dlp'nin kesme adımındaki komut: birleştirme dosyası açılır, internet listesi yine açılmaz."""
