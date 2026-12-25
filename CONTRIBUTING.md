@@ -19,7 +19,7 @@
 - Büyük bir değişiklikten önce issue açıp konuşalım.
 - Kur ve dene: `pip install -r requirements.txt`, sonra `python mediashizu.py --tab`.
 - Göndermeden önce: `python -m unittest discover -s tests`. FFmpeg gerekir, internet gerekmez.
-- Arayüz kütüphanesiz HTML, CSS ve JavaScript'tir, yeni bağımlılık eklemeden önce sor. Arayüz yazıları Türkçe, kısa ve sade olsun.
+- Arayüz kütüphanesiz HTML, CSS ve JavaScript'tir, yeni bağımlılık eklemeden önce sor. Arayüz yazıları kısa ve sade olsun. Hepsi `web/i18n.js` içinde Türkçe ve İngilizce durur, yeni yazıyı iki tabloya da ekle. Python'daki bir uyarıyı değiştirirsen aynı dosyadaki `server.` satırını da güncelle. Android yazıları `res/values` ve `res/values-en` içindedir.
 - Ekran görüntülerinde ve testlerde gerçek içerik, sanatçı veya site adı kullanma.
 - DRM'yi veya bir sitenin erişim denetimini aşan değişiklikler kabul edilmez.
 
@@ -32,7 +32,7 @@ Gönderdiğin kod GPL-3.0 ile yayımlanır. Shizu maskotu ve adlar ayrı haklara
 **Reporting a problem**
 
 1. Close MediaShizu completely, start it again and retry.
-2. *Ayarlar › Sorun giderme › Denetle*, then *Raporu kopyala*.
+2. *Settings › Troubleshooting › Run check*, then *Copy report*.
 3. Open an issue and paste the report. It is made to leave out titles and links, but read it before you send it.
 
 Never paste cookies, `cookies.txt`, passwords or the phone access code. Do not report vulnerabilities in an issue, see [`SECURITY.md`](SECURITY.md).
@@ -42,7 +42,7 @@ Never paste cookies, `cookies.txt`, passwords or the phone access code. Do not r
 - Open an issue before a large change so we can talk about it.
 - Set up and try: `pip install -r requirements.txt`, then `python mediashizu.py --tab`.
 - Before sending: `python -m unittest discover -s tests`. It needs FFmpeg but no internet.
-- The interface is HTML, CSS and JavaScript without libraries; ask before adding a dependency. Interface text is Turkish, short and plain.
+- The interface is HTML, CSS and JavaScript without libraries; ask before adding a dependency. Keep interface text short and plain. All of it lives in `web/i18n.js` in Turkish and English; add new text to both tables. If you change a message in the Python code, update its `server.` line there too. Android text is in `res/values` and `res/values-en`.
 - Do not use real titles, artists or site names in screenshots and tests.
 - Changes that circumvent DRM or a site's access control are not accepted.
 

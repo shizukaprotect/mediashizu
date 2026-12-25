@@ -1,5 +1,11 @@
 # MediaShizu sürüm notları
 
+## Yayımlanmadı
+
+- **İngilizce arayüz:** Ayarlar'daki "Dil" seçeneğiyle Sistem, Türkçe veya English seçilir, seçim hemen uygulanır. "Sistem" tarayıcının veya telefonun diline uyar, başka dillerde Türkçe açılır.
+- Uyarılar, hata yazıları, tanılama raporu, tarihler ve sayılar da seçilen dilde görünür. Sitelerin kendi hata yazıları çevrilmez.
+- Android'de bildirimler, widget ve açılış yazıları telefonun diline uyar.
+
 ## 0.9.0
 
 - **Sadeleşti:** uygulama artık yalnızca indirme, dinleme ve dönüştürme üzerine. Shizu sekmesi, gardırop ve seviyeler, yıl özeti, kart, sticker, ses efektleri, uyku zamanlayıcısı, zil sesi, GIF, kar ve havai fişek kaldırıldı.

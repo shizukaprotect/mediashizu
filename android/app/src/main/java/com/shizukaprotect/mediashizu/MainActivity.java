@@ -125,13 +125,13 @@ public class MainActivity extends Activity implements EngineService.Listener {
         message.setPadding(0, gap, 0, 0);
         box.addView(message);
         retry = new Button(this);
-        retry.setText("Tekrar dene");
+        retry.setText(R.string.retry);
         retry.setVisibility(View.GONE);
         retry.setOnClickListener(view -> {
             retry.setVisibility(View.GONE);
             message.setGravity(Gravity.CENTER);
             message.setTextSize(16);
-            message.setText("Yeniden başlatılıyor…");
+            message.setText(R.string.start_again);
             EngineService.start(this);
         });
         box.addView(retry, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -221,7 +221,7 @@ public class MainActivity extends Activity implements EngineService.Listener {
     }
 
     @Override
-    public void onStatus(String text) {
+    public void onStatus(int text) {
         message.setText(text);
     }
 
@@ -243,7 +243,7 @@ public class MainActivity extends Activity implements EngineService.Listener {
         message.setGravity(Gravity.START);
         message.setTextSize(13);
         retry.setVisibility(View.VISIBLE);
-        message.setText("MediaShizu başlatılamadı. Bu yazının ekran görüntüsünü al:\n\n" + details);
+        message.setText(getString(R.string.start_failed, details));
     }
 
     private void readShare(Intent intent) {
@@ -255,14 +255,14 @@ public class MainActivity extends Activity implements EngineService.Listener {
         if (!pageReady || sharedText == null) return;
         String text = JSONObject.quote(sharedText);
         sharedText = null;
-        web.evaluateJavascript("location.hash='indir';takeLinks(" + text + ")||showMessage('Paylaşılan yazıda bağlantı yok.');", null);
+        web.evaluateJavascript("location.hash='indir';takeLinks(" + text + ")||showMessage(t('link.none-shared'));", null);
     }
 
     private void open(Intent intent) {
         try {
             startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (ActivityNotFoundException error) {
-            Toast.makeText(this, "Bunu açacak bir uygulama bulunamadı.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, R.string.no_app, Toast.LENGTH_LONG).show();
         }
     }
 
@@ -308,7 +308,7 @@ public class MainActivity extends Activity implements EngineService.Listener {
             if (!allowed(path)) return;
             MediaScannerConnection.scanFile(MainActivity.this, new String[]{path}, null, (name, uri) -> runOnUiThread(() -> {
                 if (uri == null) {
-                    Toast.makeText(MainActivity.this, "Dosya açılamadı: " + name, Toast.LENGTH_LONG).show();
+                    Toast.makeText(MainActivity.this, getString(R.string.open_failed, name), Toast.LENGTH_LONG).show();
                     return;
                 }
                 String type = getContentResolver().getType(uri);
@@ -332,7 +332,7 @@ public class MainActivity extends Activity implements EngineService.Listener {
 
         private void sharePaths(List<String> paths) {
             if (paths.isEmpty()) {
-                runOnUiThread(() -> Toast.makeText(MainActivity.this, "Dosya paylaşılamadı.", Toast.LENGTH_LONG).show());
+                runOnUiThread(() -> Toast.makeText(MainActivity.this, R.string.share_failed, Toast.LENGTH_LONG).show());
                 return;
             }
             ArrayList<Uri> found = new ArrayList<>();
@@ -341,7 +341,7 @@ public class MainActivity extends Activity implements EngineService.Listener {
                 if (uri != null) found.add(uri);
                 if (--left[0] > 0) return;
                 if (found.isEmpty()) {
-                    Toast.makeText(MainActivity.this, "Dosya paylaşılamadı.", Toast.LENGTH_LONG).show();
+                    Toast.makeText(MainActivity.this, R.string.share_failed, Toast.LENGTH_LONG).show();
                     return;
                 }
                 found.sort(null);
@@ -350,7 +350,7 @@ public class MainActivity extends Activity implements EngineService.Listener {
                 send.setType(type == null ? "*/*" : type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 if (found.size() > 1) send.putParcelableArrayListExtra(Intent.EXTRA_STREAM, found);
                 else send.putExtra(Intent.EXTRA_STREAM, found.get(0));
-                open(Intent.createChooser(send, "Paylaş"));
+                open(Intent.createChooser(send, getString(R.string.share)));
             }));
         }
 

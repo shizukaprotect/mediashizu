@@ -31,6 +31,7 @@ WEB = Path(__file__).resolve().parent / "web"
 PAGES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/i18n.js": ("i18n.js", "text/javascript; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/shizu3d.js": ("shizu3d.js", "text/javascript; charset=utf-8"),
     "/shizu-worker.js": ("shizu-worker.js", "text/javascript; charset=utf-8"),

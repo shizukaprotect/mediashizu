@@ -58,7 +58,7 @@ import java.util.zip.ZipFile;
 /** Python motorunu çalıştırır; ekran kapansa da indirmeler sürsün diye ön plan hizmetidir. */
 public class EngineService extends Service {
     interface Listener {
-        void onStatus(String text);
+        void onStatus(int text);
         void onReady(String address, String key);
         void onFailed(String details);
     }
@@ -72,7 +72,7 @@ public class EngineService extends Service {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private static Listener listener;
-    private static String status = "Başlatılıyor…";
+    private static int status = R.string.start_begin; // yazı gösterilirken telefonun dilinde okunur
     private static String address;
     private static String key;
     private static String failure;
@@ -104,14 +104,14 @@ public class EngineService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         createChannels();
-        Notification notification = notification("MediaShizu açık", "Hazır, link bekliyor.", -1);
+        Notification notification = notification(getString(R.string.notify_open), getString(R.string.notify_idle), -1);
         if (Build.VERSION.SDK_INT >= 29) startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         else startForeground(1, notification);
         if (!started) {
             started = true;
             address = null;
             failure = null;
-            status = "Başlatılıyor…";
+            status = R.string.start_begin;
             watchNetwork();
             new Thread(this::run, "engine").start();
         }
@@ -149,8 +149,8 @@ public class EngineService extends Service {
     private void createChannels() {
         if (Build.VERSION.SDK_INT < 26) return;
         NotificationManager manager = getSystemService(NotificationManager.class);
-        manager.createNotificationChannel(new NotificationChannel(CHANNEL, "İndirme ilerlemesi", NotificationManager.IMPORTANCE_LOW));
-        manager.createNotificationChannel(new NotificationChannel(CHANNEL_DONE, "Biten indirmeler", NotificationManager.IMPORTANCE_DEFAULT));
+        manager.createNotificationChannel(new NotificationChannel(CHANNEL, getString(R.string.channel_progress), NotificationManager.IMPORTANCE_LOW));
+        manager.createNotificationChannel(new NotificationChannel(CHANNEL_DONE, getString(R.string.channel_done), NotificationManager.IMPORTANCE_DEFAULT));
     }
 
     private Notification.Builder builder(String channel, String title, String text) {
@@ -172,23 +172,24 @@ public class EngineService extends Service {
                 JSONObject status = new JSONObject(line.substring(7));
                 int active = status.getInt("active");
                 int percent = status.getInt("percent");
-                String speed = speed(status.optDouble("speed", 0));
+                String title = active == 1 ? status.optString("title") : getString(R.string.downloads_running, active);
+                String progress = progress(percent, status.optDouble("speed", 0));
                 MAIN.post(() -> {
                     if (stopping) return;
                     setBusy(active > 0);
                     Notification next = active == 0
-                            ? notification("MediaShizu açık", "Hazır, link bekliyor.", -1)
-                            : notification(active == 1 ? status.optString("title") : active + " indirme sürüyor", "%" + percent + speed, percent);
+                            ? notification(getString(R.string.notify_open), getString(R.string.notify_idle), -1)
+                            : notification(title, progress, percent);
                     getSystemService(NotificationManager.class).notify(1, next);
                     if (active == 0) ShizuWidget.show(this, "MediaShizu", getString(R.string.widget_idle), -1);
-                    else ShizuWidget.show(this, active == 1 ? status.optString("title") : active + " indirme sürüyor", "%" + percent + speed, percent);
+                    else ShizuWidget.show(this, title, progress, percent);
                 });
             } else if (line.startsWith("@bitti ")) {
                 JSONObject result = new JSONObject(line.substring(7));
                 MAIN.post(() -> {
                     // Uygulama ekrandaysa arayüz zaten haber veriyor.
                     if (stopping || listener != null) return;
-                    String title = result.optBoolean("ok") ? "İndirme tamamlandı" : "İndirme başarısız";
+                    String title = getString(result.optBoolean("ok") ? R.string.download_done : R.string.download_failed);
                     getSystemService(NotificationManager.class).notify(100 + finishedCount++ % 20,
                             builder(CHANNEL_DONE, title, result.optString("title")).setAutoCancel(true).build());
                 });
@@ -198,10 +199,11 @@ public class EngineService extends Service {
         }
     }
 
-    private static String speed(double bytes) {
-        if (bytes < 1024) return "";
-        if (bytes < 1024 * 1024) return " · " + Math.round(bytes / 1024) + " KB/sn";
-        return String.format(java.util.Locale.forLanguageTag("tr"), " · %.1f MB/sn", bytes / 1024 / 1024);
+    private String progress(int percent, double bytes) {
+        if (bytes < 1024) return getString(R.string.progress, percent);
+        String speed = bytes < 1024 * 1024 ? getString(R.string.speed_kb, Math.round(bytes / 1024))
+                : getString(R.string.speed_mb, bytes / 1024 / 1024);
+        return getString(R.string.progress_speed, percent, speed);
     }
 
     /** İndirme sürerken ekran kapansa da işlemci ve Wi-Fi uyumaz; bitince hemen bırakılır. */
@@ -231,7 +233,7 @@ public class EngineService extends Service {
         if (!busy) stopSelf();
     }
 
-    private void say(String text) {
+    private void say(int text) {
         MAIN.post(() -> {
             status = text;
             if (listener != null) listener.onStatus(text);
@@ -243,7 +245,7 @@ public class EngineService extends Service {
         try {
             long begin = System.currentTimeMillis();
             boolean first = updated() == 0;
-            say(first ? "Shizu hazırlanıyor…\nBu yalnızca ilk açılışta uzun sürer." : "Shizu hazırlanıyor…");
+            say(first ? R.string.start_first : R.string.start_prepare);
             // İlk açılışta dosyalar çıkarılırken güncel yt-dlp de aynı anda iner.
             applyUpdate();
             Thread update = new Thread(this::downloadYtDlp, "update");
@@ -252,7 +254,7 @@ public class EngineService extends Service {
             FFmpeg.INSTANCE.init(getApplicationContext());
             long ready = System.currentTimeMillis();
             if (first) {
-                say("İndirme motoru güncelleniyor…\nBu yalnızca ilk açılışta uzun sürer.");
+                say(R.string.start_update);
                 update.join(12000); // internet yavaşsa eldeki sürümle açılır, yenisi sonraki açılışta devreye girer
             }
             applyUpdate();
@@ -260,7 +262,7 @@ public class EngineService extends Service {
             File app = unpackApp();
             for (boolean again = false; ; again = true) {
                 File code = unpackYtDlp();
-                say("Motor başlatılıyor…");
+                say(R.string.start_engine);
                 byte[] random = new byte[24];
                 new SecureRandom().nextBytes(random);
                 StringBuilder secret = new StringBuilder();
@@ -298,8 +300,8 @@ public class EngineService extends Service {
                 }
                 int exit = process.waitFor();
                 if (exit == 0 || stopping) break;
-                if (opened || again || !restorePrevious()) throw new IOException("Motor durdu (kod " + exit + ")");
-                say("Güncelleme çalışmadı, önceki sürüme dönülüyor…");
+                if (opened || again || !restorePrevious()) throw new IOException(getString(R.string.engine_stopped, exit));
+                say(R.string.start_previous);
                 lastLines.clear();
             }
         } catch (Throwable error) {
@@ -533,7 +535,7 @@ public class EngineService extends Service {
         if (network != null) getSystemService(ConnectivityManager.class).unregisterNetworkCallback(network);
         if (process != null) process.destroy();
         address = null;
-        status = "Başlatılıyor…";
+        status = R.string.start_begin;
         ShizuWidget.show(this, "MediaShizu", getString(R.string.widget_idle), -1);
         super.onDestroy();
     }

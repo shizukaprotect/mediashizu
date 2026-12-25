@@ -3,7 +3,7 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const AUDIO = [["mp3-320", "MP3", "320 kbps"], ["mp3-192", "MP3", "192 kbps"], ["m4a", "M4A", "küçük"]];
+const AUDIO = [["mp3-320", "MP3", "320 kbps"], ["mp3-192", "MP3", "192 kbps"], ["m4a", "M4A", () => t("result.small")]];
 const AUDIO_NAMES = { "mp3-320": "MP3 320", "mp3-192": "MP3 192", m4a: "M4A" };
 const ACTIVE = ["queued", "running", "processing"];
 let state = { jobs: [], settings: {} };
@@ -23,6 +23,31 @@ function applyTheme() {
   document.documentElement.dataset.theme = choice === "auto" ? (systemDark.matches ? "dark" : "light") : choice;
   document.querySelector(`[name=theme][value="${choice}"]`).checked = true;
 }
+/** Motorun Türkçe yazısını seçili dilde gösterir; aslı "source" alanında kalır. */
+function serverError(text) {
+  const error = new Error(fromServer(text));
+  error.source = text;
+  return error;
+}
+const qualityName = (choice) => AUDIO_NAMES[choice] || (choice === "best" ? t("quality.best") : choice + "p");
+
+/** Seçilen dili sayfayı yenilemeden uygular; kaydedilmemiş ayarlar ve yazılan bağlantı kaybolmaz. */
+function changeLanguage() {
+  applyLanguage();
+  $("language").querySelector(`[value="${languageChoice()}"]`).checked = true;
+  showRates();
+  renderQuick();
+  showMessage();
+  for (const id of ["jobs", "recent-jobs"]) $(id).replaceChildren(); // satırlar yeni dilde baştan kurulur
+  $("follows").dataset.key = "";
+  $("diagnostics").hidden = $("copy-diagnostics").hidden = true;
+  if (!$("result").hidden) showResult(found);
+  attempt(refreshState)();
+}
+$("language").addEventListener("change", (event) => { languageChoice(event.target.value); changeLanguage(); });
+addEventListener("languagechange", () => { if (languageChoice() === "auto") changeLanguage(); });
+$("language").querySelector(`[value="${languageChoice()}"]`).checked = true;
+
 systemDark.addEventListener("change", applyTheme);
 $("theme").addEventListener("change", (event) => { storage(event.target.value); applyTheme(); });
 applyTheme();
@@ -78,17 +103,17 @@ async function api(path, body) {
       body: JSON.stringify(body),
     });
   } catch {
-    throw new Error("MediaShizu'ya ulaşılamıyor. Programın açık olduğundan emin ol.");
+    throw new Error(t("error.unreachable"));
   }
   const data = await response.json();
-  if (response.status === 401 && data.local) showMessage(data.error);
+  if (response.status === 401 && data.local) showMessage(fromServer(data.error));
   else if (response.status === 401 && !$("login").open) {
     $("login-form").reset();
     $("login-error").hidden = !state.remote; // daha önce bağlıysa bağlantı kapatılmıştır
-    $("login-error").textContent = state.remote ? "Bağlantı kapatıldı. Yeni kodu gir." : "";
+    $("login-error").textContent = state.remote ? t("login.closed") : "";
     $("login").showModal();
   }
-  if (!response.ok) throw new Error(data.error || "Bir hata oluştu.");
+  if (!response.ok) throw data.error ? serverError(data.error) : new Error(t("error.unknown"));
   return data;
 }
 
@@ -101,7 +126,7 @@ const attempt = (task) => async (...args) => {
   try {
     await task(...args);
   } catch (error) {
-    if ($("indir").hidden) { if (task !== refreshState) toast("Olmadı", error.message); }
+    if ($("indir").hidden) { if (task !== refreshState) toast(t("news.failed"), error.message); }
     else showMessage(error.message);
   }
 };
@@ -111,7 +136,7 @@ function bytes(value) {
   const units = ["B", "KB", "MB", "GB", "TB"];
   const power = Math.min(units.length - 1, Math.floor(Math.log(value) / Math.log(1024)));
   const number = value / 1024 ** power;
-  return number.toLocaleString("tr", { maximumFractionDigits: number < 10 && power > 1 ? 1 : 0 }) + " " + units[power];
+  return formatNumber(number, { maximumFractionDigits: number < 10 && power > 1 ? 1 : 0 }) + " " + units[power];
 }
 
 function clock(seconds) {
@@ -126,7 +151,7 @@ function clock(seconds) {
 function seconds(text) {
   const value = text.trim();
   if (!value) return null;
-  if (!/^\d+(:[0-5]?\d){0,2}$/.test(value)) throw new Error("Süreyi 1:05 gibi yaz.");
+  if (!/^\d+(:[0-5]?\d){0,2}$/.test(value)) throw new Error(t("result.bad-time"));
   return value.split(":").reduce((total, part) => total * 60 + Number(part), 0);
 }
 
@@ -145,7 +170,7 @@ function ask(title, text, options, detail = "") {
     $("ask-text").textContent = text;
     $("ask-detail").textContent = detail;
     $("ask-detail").hidden = !detail;
-    $("ask-actions").replaceChildren(...[...options, ["", options.length && !detail ? "Vazgeç" : "Kapat", "ghost"]].map(([value, label, look]) =>
+    $("ask-actions").replaceChildren(...[...options, ["", t(options.length && !detail ? "common.cancel" : "common.close"), "ghost"]].map(([value, label, look]) =>
       el("button", { className: look, textContent: label, onclick: () => { answer = value || null; $("ask").close(); } })));
     $("ask").onclose = () => resolve(answer);
     $("ask").showModal();
@@ -156,16 +181,16 @@ $("licences").onclick = async ({ target }) => {
   if (!target.value) return;
   const text = await (await fetch("/lisans/" + target.value)).text();
   $("ask-detail").classList.add("long");
-  await ask(target.textContent, "MediaShizu'nun kaynak kodu GPL-3.0 ile açıktır.", [], text);
+  await ask(target.textContent, t("about.licence"), [], text);
   $("ask-detail").classList.remove("long");
 };
 
 async function copy(text) {
   try {
     await navigator.clipboard.writeText(text);
-    toast("Kopyalandı", "Yapıştırarak paylaşabilirsin.");
+    toast(t("copy.done"), t("copy.done-text"));
   } catch {
-    toast("Kopyalanamadı", "Yazıyı elle seçip kopyala.");
+    toast(t("copy.failed"), t("copy.failed-text"));
   }
 }
 
@@ -191,15 +216,17 @@ function choiceGroup(title, options, checked) {
     el("div", { className: "choices" }, ...options.map(([value, name, note]) =>
       el("label", {},
         el("input", { type: "radio", name: "choice", value: String(value), checked: String(value) === String(checked) }),
-        name, note ? el("small", { textContent: note }) : ""))));
+        name, note ? el("small", { textContent: typeof note === "function" ? note() : note }) : ""))));
 }
 
+let found = null; // gösterilen sonuç, dil değişince yeniden çizilir
 function showResult(data) {
+  found = data;
   const box = $("result");
   const isList = data.kind === "list";
   const hasVideo = isList || data.has_video;
-  const levels = data.video.map((level) => [level, level + "p", isList ? "en fazla" : bytes(data.sizes[level])]);
-  const video = [["best", "En iyi", ""], ...levels];
+  const levels = data.video.map((level) => [level, level + "p", isList ? t("result.up-to") : bytes(data.sizes[level])]);
+  const video = [["best", t("quality.best"), ""], ...levels];
   // Son seçilen kalite; bu videoda yoksa ona en yakın alt kalite seçilir.
   const last = remember("choice");
   let preferred = !hasVideo ? "mp3-320" : data.video.includes(1080) ? 1080 : "best";
@@ -208,21 +235,21 @@ function showResult(data) {
   const checks = [];
 
   const facts = isList
-    ? [data.author, data.items.length + " öğe", data.limited ? "ilk bölümü gösteriliyor" : ""]
+    ? [data.author, t("result.items", { n: data.items.length }), data.limited ? t("result.limited") : ""]
     : [data.author, clock(data.duration)];
   const about = el("div", {},
-    el("h3", { textContent: data.title }),
+    el("h3", { textContent: data.named === false ? t("result.bulk") : data.title }),
     el("p", { className: "meta", textContent: facts.filter(Boolean).join(", ") }));
   if (data.has_list) {
-    about.append(el("button", { className: "link", textContent: "Listenin tamamını getir", onclick: () => analyze(true) }));
+    about.append(el("button", { className: "link", textContent: t("result.whole-list"), onclick: () => analyze(true) }));
   }
   box.replaceChildren(el("div", { className: "media" }, isList ? "" : cover(data.thumb), about));
 
-  const start = el("button", { className: "primary", textContent: "İndir" });
+  const start = el("button", { className: "primary", textContent: t("result.download") });
   if (isList) {
     const refresh = () => {
       const count = checks.filter((check) => check.checked).length;
-      start.textContent = count + " öğeyi indir";
+      start.textContent = t("result.download-items", { n: count });
       start.disabled = !count;
       all.checked = count === checks.length;
     };
@@ -235,11 +262,11 @@ function showResult(data) {
       checks.push(check);
       return el("li", {}, el("label", {}, check, el("span", { textContent: item.title }), el("small", { textContent: clock(item.duration) })));
     });
-    box.append(el("ul", { className: "items" }, el("li", {}, el("label", {}, all, el("span", { textContent: "Tümünü seç" }))), ...rows));
+    box.append(el("ul", { className: "items" }, el("li", {}, el("label", {}, all, el("span", { textContent: t("result.select-all") }))), ...rows));
     refresh();
   }
-  if (hasVideo) box.append(choiceGroup("Video", video, preferred));
-  box.append(choiceGroup("Yalnızca ses", AUDIO, preferred));
+  if (hasVideo) box.append(choiceGroup(t("result.video"), video, preferred));
+  box.append(choiceGroup(t("result.audio"), AUDIO, preferred));
 
   const extra = {};
   if (!isList && (data.duration || data.subtitles.length)) {
@@ -248,16 +275,16 @@ function showResult(data) {
     if (data.duration) {
       extra.start = el("input", { type: "text", placeholder: "0:00" });
       extra.end = el("input", { type: "text", placeholder: clock(data.duration) });
-      fields.push(field("Kesit başlangıcı", extra.start), field("Kesit bitişi", extra.end));
+      fields.push(field(t("result.clip-start"), extra.start), field(t("result.clip-end"), extra.end));
     }
     if (hasVideo && data.subtitles.length) {
-      const names = new Intl.DisplayNames(["tr"], { type: "language", fallback: "code" });
+      const names = new Intl.DisplayNames([locale()], { type: "language", fallback: "code" });
       const label = (code) => { try { return names.of(code); } catch { return code; } };
-      extra.subtitle = el("select", {}, el("option", { value: "", textContent: "Ekleme" }),
+      extra.subtitle = el("select", {}, el("option", { value: "", textContent: t("result.no-subtitles") }),
         ...data.subtitles.map((code) => el("option", { value: code, textContent: label(code) })));
-      fields.push(field("Altyazı", extra.subtitle));
+      fields.push(field(t("result.subtitles"), extra.subtitle));
     }
-    box.append(el("details", { className: "extras" }, el("summary", { textContent: "Kesit ve altyazı" }), el("div", {}, ...fields)));
+    box.append(el("details", { className: "extras" }, el("summary", { textContent: t("result.extras") }), el("div", {}, ...fields)));
   }
 
   start.onclick = attempt(async () => {
@@ -277,12 +304,12 @@ function showResult(data) {
       renderQuick();
       const { added, repeated } = await api("add", request);
       if (repeated && !added) {
-        const again = await ask("Bu zaten listende", "Aynı içerik aynı kaliteyle indirilmiş veya sırada.", [["yes", "Yeniden indir", "primary"]]);
+        const again = await ask(t("add.repeated"), t("add.repeated-text"), [["yes", t("job.again"), "primary"]]);
         if (!again) return;
         const second = await api("add", { ...request, force: true });
-        if (!second.added) toast("Zaten sırada", "Süren indirme bitmeden yeniden eklenemez.");
+        if (!second.added) toast(t("add.queued"), t("add.queued-text"));
       } else if (repeated) {
-        toast(`${repeated} öğe atlandı`, "Daha önce indirilmiş veya sırada.");
+        toast(t("add.skipped", { n: repeated }), t("add.skipped-text"));
       }
       box.hidden = true;
       $("url").value = "";
@@ -295,12 +322,12 @@ function showResult(data) {
   });
   box.append(start);
   if (isList && data.named !== false && !state.remote) {
-    const follow = el("button", { className: "outline follow-row", textContent: "Yenileri takip et" });
+    const follow = el("button", { className: "outline follow-row", textContent: t("result.follow") });
     follow.onclick = attempt(async () => {
       follow.disabled = true;
       try {
         await api("follow", { url: data.url, choice: box.querySelector("[name=choice]:checked").value });
-        toast("Takibe alındı", "Bundan sonra eklenenler kendiliğinden inecek.");
+        toast(t("follow.started"), t("follow.started-text"));
         await refreshState();
         location.hash = "takip";
       } finally {
@@ -338,7 +365,7 @@ function takeLinks(text) {
   } else {
     $("url").value = "";
     showResult({
-      kind: "list", named: false, title: "Toplu indirme", author: "", video: [1080, 720, 480, 360],
+      kind: "list", named: false, title: "", author: "", video: [1080, 720, 480, 360],
       items: links.map((url) => ({ url, title: url, thumb: "" })),
     });
   }
@@ -347,11 +374,11 @@ function takeLinks(text) {
 
 // ---------- tek dokunuşla indirme ----------
 const quickChoice = () => remember("choice") || "1080";
-const choiceName = (choice) => AUDIO_NAMES[choice] || (choice === "best" ? "en iyi kalite" : choice + "p");
+const choiceName = (choice) => AUDIO_NAMES[choice] || (choice === "best" ? t("quick.best") : choice + "p");
 function renderQuick() {
   $("hint").textContent = $("quick").checked
-    ? `Bağlantıyı yapıştırman yeter, ${choiceName(quickChoice())} iner.`
-    : "Açarsan kalite sormadan, son seçtiğin kaliteyle iner.";
+    ? t("quick.on", { quality: choiceName(quickChoice()) })
+    : t("quick.off");
 }
 $("quick").checked = remember("quick") === "1";
 $("quick").onchange = () => { remember("quick", $("quick").checked ? "1" : "0"); renderQuick(); };
@@ -359,7 +386,7 @@ renderQuick();
 async function quickAdd(url) {
   try {
     const { added } = await api("add", { items: [{ url, title: url, thumb: "" }], choice: quickChoice() });
-    toast(added ? "İndirme başladı" : "Bu zaten listende", choiceName(quickChoice()));
+    toast(t(added ? "quick.started" : "add.repeated"), choiceName(quickChoice()));
     await refreshState();
   } catch (error) {
     showMessage(error.message);
@@ -372,11 +399,11 @@ async function analyze(wholeList = false) {
   showMessage();
   $("result").hidden = true;
   button.disabled = true;
-  button.textContent = "Aranıyor…";
+  button.textContent = t("link.getting");
   const started = Date.now();
   const tell = () => {
     const past = Math.round((Date.now() - started) / 1000);
-    $("waiting-text").textContent = past < 4 ? "Shizu bağlantıya bakıyor…" : `Site yanıtı bekleniyor… ${past} sn`;
+    $("waiting-text").textContent = past < 4 ? t("link.looking") : t("link.waiting", { n: past });
   };
   tell();
   $("waiting").hidden = false;
@@ -389,7 +416,7 @@ async function analyze(wholeList = false) {
     clearInterval(counter);
     $("waiting").hidden = true;
     button.disabled = false;
-    button.textContent = "Getir";
+    button.textContent = t("link.get");
     if (document.activeElement === document.body) button.focus({ preventScroll: true });
     if (!$("result").hidden && matchMedia("(pointer: coarse)").matches) $("result").scrollIntoView({ block: "start", behavior: "smooth" });
   }
@@ -397,20 +424,21 @@ async function analyze(wholeList = false) {
 
 // ---------- kuyruk ----------
 function describe(job) {
-  const quality = job.label || AUDIO_NAMES[job.choice] || (job.choice === "best" ? "En iyi" : job.choice + "p");
+  const quality = job.label ? fromServer(job.label) : qualityName(job.choice);
+  const n = Math.floor(job.percent);
   const text = {
-    queued: { wifi: "Wi-Fi bekleniyor", hours: job.now ? "Sırada" : "Saati bekleniyor" }[state.waiting] || "Sırada",
-    running: job.tool ? "%" + Math.floor(job.percent) + " Hazırlanıyor" : job.note ? job.note : job.percent ? "%" + Math.floor(job.percent) : "Hazırlanıyor",
-    processing: "Dosya hazırlanıyor",
-    done: job.missing ? "Dosya silinmiş veya taşınmış" : "Tamamlandı",
-    paused: job.percent ? "%" + Math.floor(job.percent) + " Duraklatıldı" : "Duraklatıldı",
-    error: job.error,
-  }[job.status];
-  if (job.stopping) return "Duraklatılıyor";
-  const clip = job.clip ? `${clock(job.clip[0]) || "0:00"}-${clock(job.clip[1]) || "son"}` : "";
+    queued: () => t({ wifi: "job.wait-wifi", hours: job.now ? "job.queued" : "job.wait-hours" }[state.waiting] || "job.queued"),
+    running: () => job.tool ? t("job.preparing-at", { n }) : job.note ? fromServer(job.note) : job.percent ? t("common.percent", { n }) : t("job.preparing"),
+    processing: () => t("job.processing"),
+    done: () => t(job.missing ? "job.missing" : "job.done"),
+    paused: () => job.percent ? t("job.paused-at", { n }) : t("job.paused"),
+    error: () => fromServer(job.error),
+  }[job.status]?.();
+  if (job.stopping) return t("job.pausing");
+  const clip = job.clip ? t("job.clip", { start: clock(job.clip[0]) || "0:00", end: clock(job.clip[1]) || t("job.clip-end") }) : "";
   const details = job.status === "running" && !job.note && !job.tool
-    ? [job.speed ? bytes(job.speed) + "/sn" : "", job.eta ? clock(job.eta) + " kaldı" : ""]
-    : [job.status === "done" ? bytes(job.size) : "", job.files?.length > 1 ? job.files.length + " parça" : ""];
+    ? [job.speed ? t("common.speed", { size: bytes(job.speed) }) : "", job.eta ? t("job.left", { time: clock(job.eta) }) : ""]
+    : [job.status === "done" ? bytes(job.size) : "", job.files?.length > 1 ? t("job.parts", { n: job.files.length }) : ""];
   return [text, quality, clip, ...details].filter(Boolean).join(" · ");
 }
 
@@ -425,7 +453,7 @@ function jobRow(job) {
   const row = el("li", { className: "job" });
   row.dataset.id = job.id;
   const icon = symbol("i-play");
-  row.append(el("button", { className: "play", onclick: () => play(job), "aria-label": "Oynat: " + job.title }, cover(job.thumb), icon),
+  row.append(el("button", { className: "play", onclick: () => play(job), "aria-label": t("job.play", { title: job.title }) }, cover(job.thumb), icon),
     el("div", { className: "job-main" },
       el("p", { className: "job-title", textContent: job.title, title: job.title }),
       el("progress", { max: 100, "aria-label": job.title }),
@@ -436,12 +464,12 @@ function jobRow(job) {
 
 function saveLink(job) {
   if (job.files?.length > 1) {
-    return el("button", { className: "ghost", textContent: "Kaydet", onclick: async () => {
-      const number = await ask("Hangi parça?", job.title, job.files.map((_, index) => [String(index + 1), `${index + 1}. parça`, "outline"]));
+    return el("button", { className: "ghost", textContent: t("job.save"), onclick: async () => {
+      const number = await ask(t("job.which-part"), job.title, job.files.map((_, index) => [String(index + 1), t("job.part", { n: index + 1 }), "outline"]));
       if (number) location.href = `/api/file?id=${job.id}&n=${number - 1}`;
     } });
   }
-  return el("a", { className: "save", href: "/api/file?id=" + job.id, download: "", textContent: "Kaydet" });
+  return el("a", { className: "save", href: "/api/file?id=" + job.id, download: "", textContent: t("job.save") });
 }
 
 // ---------- satır menüsü ----------
@@ -458,7 +486,7 @@ function closeMenu(focus = false) {
 function openMenu(button, title, items) {
   const menu = $("menu"), place = button.getBoundingClientRect();
   menuButton = button;
-  menu.setAttribute("aria-label", "Diğer işlemler: " + title);
+  menu.setAttribute("aria-label", t("job.more", { title }));
   menu.replaceChildren(...items);
   menu.hidden = false;
   button.setAttribute("aria-expanded", "true");
@@ -469,7 +497,7 @@ function openMenu(button, title, items) {
   items[0].focus({ preventScroll: true });
 }
 function moreButton(job, items) {
-  const button = el("button", { className: "ghost more", "aria-label": "Diğer işlemler: " + job.title, "aria-haspopup": "menu", "aria-expanded": "false", onclick: () => {
+  const button = el("button", { className: "ghost more", "aria-label": t("job.more", { title: job.title }), "aria-haspopup": "menu", "aria-expanded": "false", onclick: () => {
     if (menuButton === button) closeMenu(true);
     else { closeMenu(); openMenu(button, job.title, items); }
   } }, symbol("i-more"));
@@ -495,26 +523,26 @@ const canShare = Boolean(window.MediaShizuApp?.shareFiles || (navigator.canShare
 async function share(job) {
   const count = job.files?.length || 1;
   if (window.MediaShizuApp) return MediaShizuApp.shareFiles(JSON.stringify(job.files || [job.path]));
-  if (job.size > 200e6) return toast("Dosya çok büyük", "Buradan paylaşılamaz. Göster ile klasörünü aç.");
+  if (job.size > 200e6) return toast(t("share.too-big"), t("share.too-big-text"));
   const files = [];
   for (let number = 0; number < count; number++) {
     const response = await fetch(`/api/media?id=${job.id}&n=${number}`);
-    if (!response.ok) throw new Error("Dosya okunamadı.");
+    if (!response.ok) throw new Error(t("share.unreadable"));
     const blob = await response.blob();
     files.push(new File([blob], (job.files?.[number] || job.path).split(/[\\/]/).pop(), { type: blob.type }));
   }
   try {
     await navigator.share({ files });
   } catch (error) {
-    if (error.name !== "AbortError") toast("Paylaşılamadı", "Göster ile klasörünü açıp elle paylaş.");
+    if (error.name !== "AbortError") toast(t("share.failed"), t("share.failed-text"));
   }
 }
 
 // ---------- atölye ----------
 const TOOLS = [
-  ["status", "Durum videosu", "Uzun videoyu parçalara böler", [30, 60, 90], (n) => n + " sn", 60],
-  ["small", "Küçült", "Gönderilecek boyuta indirir", [8, 16, 25, 50], (n) => n + " MB", 16],
-  ["audio", "MP3 yap", "Yalnızca sesini alır", [0], () => "", 0],
+  ["status", "studio.status", "studio.status-note", [30, 60, 90], "studio.seconds", 60],
+  ["small", "studio.small", "studio.small-note", [8, 16, 25, 50], "studio.megabytes", 16],
+  ["audio", "studio.audio", "studio.audio-note", [0], "", 0],
 ];
 let studioJob = null;
 function openStudio(job) {
@@ -523,7 +551,7 @@ function openStudio(job) {
   $("studio-error").hidden = true;
   $("studio-video").src = "/api/media?id=" + job.id;
   $("tiles").replaceChildren(...TOOLS.map(([value, name, note], index) =>
-    el("label", {}, el("input", { type: "radio", name: "tool", value, checked: !index }), name, el("small", { textContent: note }))));
+    el("label", {}, el("input", { type: "radio", name: "tool", value, checked: !index }), t(name), el("small", { textContent: t(note) }))));
   renderStudio();
   $("studio").showModal();
 }
@@ -531,13 +559,13 @@ function renderStudio() {
   const [tool, name, , values, label, preset] = TOOLS.find(([value]) => value === document.querySelector("[name=tool]:checked").value);
   const options = [];
   if (values.length > 1) {
-    options.push(el("div", { className: "segment", role: "radiogroup", "aria-label": name }, ...values.map((value) =>
-      el("label", {}, el("input", { type: "radio", name: "tool-value", value: String(value), checked: value === preset }), label(value)))));
+    options.push(el("div", { className: "segment", role: "radiogroup", "aria-label": t(name) }, ...values.map((value) =>
+      el("label", {}, el("input", { type: "radio", name: "tool-value", value: String(value), checked: value === preset }), t(label, { n: value })))));
   }
-  if (tool === "status") options.push(el("p", { className: "note", textContent: "Her parça en çok bu kadar sürer." }));
-  if (tool === "small") options.push(el("p", { className: "note", textContent: "Dosya en çok bu boyutta olur." }));
+  if (tool === "status") options.push(el("p", { className: "note", textContent: t("studio.status-hint") }));
+  if (tool === "small") options.push(el("p", { className: "note", textContent: t("studio.small-hint") }));
   $("studio-options").replaceChildren(...options);
-  $("studio-go").textContent = tool === "small" ? "Küçült" : tool === "audio" ? "MP3 yap" : name + " yap";
+  $("studio-go").textContent = t(tool === "status" ? "studio.status-go" : name);
 }
 $("tiles").addEventListener("change", renderStudio);
 $("studio-close").onclick = () => $("studio").close();
@@ -616,7 +644,7 @@ function showOptions() {
   const chosen = (id) => $(id).selectedOptions[0].textContent;
   const active = [
     $("rate").value === "1" ? "" : chosen("rate"),
-    { mix: "Karışık", one: "Tekrar" }[$("order").value],
+    { mix: t("player.shuffle"), one: t("player.repeat-short") }[$("order").value],
   ].filter(Boolean);
   $("options-hint").textContent = active.length ? " · " + active.join(", ") : "";
 }
@@ -636,6 +664,11 @@ if ("mediaSession" in navigator) {
 function applyRate() {
   $("video").playbackRate = $("video").defaultPlaybackRate = Number($("rate").value);
 }
+/** "0,75x" yazılışı dile göre değişir. */
+function showRates() {
+  for (const option of $("rate").options) option.textContent = formatNumber(Number(option.value)) + "x";
+}
+showRates();
 $("rate").onchange = applyRate;
 $("order").onchange = () => {
   player.played = player.job ? [player.job.id] : [];
@@ -695,7 +728,7 @@ $("close-player").onclick = () => $("player").close();
 $("player").addEventListener("close", () => { savePlace(); $("player-options").open = false; player.job = null; $("video").removeAttribute("src"); $("video").load(); });
 
 async function removeDone(job) {
-  const answer = await ask("Kaldır", job.title, [["remove", "Yalnızca listeden kaldır", "outline"], ...(state.remote ? [] : [["delete-file", "Dosyayı da kalıcı olarak sil", "outline danger"]])]);
+  const answer = await ask(t("job.remove"), job.title, [["remove", t("job.remove-entry"), "outline"], ...(state.remote ? [] : [["delete-file", t("job.remove-file"), "outline danger"]])]);
   if (!answer) return;
   await api(answer, { id: job.id });
   await refreshState();
@@ -707,8 +740,9 @@ async function downloadAgain({ url, item, title, thumb, choice, clip, subtitle, 
 }
 
 async function showDetail(job) {
-  const answer = await ask("Hata ayrıntısı", job.error, [["copy", "Kopyala", "primary"]], job.detail);
-  if (answer) await copy(`${job.error}\n${job.detail}`);
+  const error = fromServer(job.error), detail = fromServer(job.detail);
+  const answer = await ask(t("job.detail-title"), error, [["copy", t("common.copy"), "primary"]], detail);
+  if (answer) await copy(`${error}\n${detail}`);
 }
 
 function updateRow(row, job) {
@@ -723,37 +757,37 @@ function updateRow(row, job) {
   row.dataset.look = look;
   row.dataset.status = job.missing ? "missing" : job.status;
   const action = (label, path) => el("button", {
-    className: "ghost", textContent: label, "aria-label": `${label}: ${job.title}`,
+    className: "ghost", textContent: label, "aria-label": t("common.for", { label, title: job.title }),
     onclick: attempt(async () => {
       if (path === "reveal" && window.MediaShizuApp) return MediaShizuApp.openFile(job.path);
       await api(path, { id: job.id }); await refreshState();
     }),
   });
   const button = (label, onclick) => el("button", {
-    className: "ghost", textContent: label, "aria-label": `${label}: ${job.title}`, onclick: attempt(onclick),
+    className: "ghost", textContent: label, "aria-label": t("common.for", { label, title: job.title }), onclick: attempt(onclick),
   });
   let actions, heart = null;
-  if (job.status === "queued") actions = [action(state.waiting === "hours" ? "Şimdi başlat" : "Öne al", "first"), action("Duraklat", "pause")];
-  else if (ACTIVE.includes(job.status)) actions = [action("Duraklat", "pause")];
-  else if (job.missing) actions = [...(job.tool ? [] : [button("Yeniden indir", () => downloadAgain(job))]), action("Kaldır", "remove")];
+  if (job.status === "queued") actions = [action(t(state.waiting === "hours" ? "job.start-now" : "job.first"), "first"), action(t("job.pause"), "pause")];
+  else if (ACTIVE.includes(job.status)) actions = [action(t("job.pause"), "pause")];
+  else if (job.missing) actions = [...(job.tool ? [] : [button(t("job.again"), () => downloadAgain(job))]), action(t("job.remove"), "remove")];
   else if (job.status === "done") {
-    actions = [state.remote ? saveLink(job) : canShare ? button("Paylaş", () => share(job)) : action("Göster", "reveal")];
-    if (!job.tool && !AUDIO_NAMES[job.choice]) actions.push(button("Dönüştür", () => openStudio(job)));
-    if (canShare && !state.remote && !window.MediaShizuApp) actions.push(action("Göster", "reveal"));
-    actions.push(button("Kaldır", () => removeDone(job)));
+    actions = [state.remote ? saveLink(job) : canShare ? button(t("job.share"), () => share(job)) : action(t("job.show"), "reveal")];
+    if (!job.tool && !AUDIO_NAMES[job.choice]) actions.push(button(t("job.convert"), () => openStudio(job)));
+    if (canShare && !state.remote && !window.MediaShizuApp) actions.push(action(t("job.show"), "reveal"));
+    actions.push(button(t("job.remove"), () => removeDone(job)));
     heart = button("", async () => {
       await api("favorite", { id: job.id, on: !job.fav });
       await refreshState();
       row.querySelector(".heart")?.focus();
     });
     heart.classList.add("heart");
-    heart.setAttribute("aria-label", "Favori: " + job.title);
+    heart.setAttribute("aria-label", t("job.favorite", { title: job.title }));
     heart.setAttribute("aria-pressed", String(Boolean(job.fav)));
     heart.append(symbol("i-heart"));
   }
   else {
-    actions = [action(job.status === "paused" ? "Devam et" : "Yeniden dene", "retry"), action("Kaldır", "remove")];
-    if (job.detail) actions.splice(1, 0, button("Ayrıntı", () => showDetail(job)));
+    actions = [action(t(job.status === "paused" ? "job.resume" : "job.retry"), "retry"), action(t("job.remove"), "remove")];
+    if (job.detail) actions.splice(1, 0, button(t("job.detail"), () => showDetail(job)));
   }
   if (heart || actions.length > 2) actions = [actions[0], moreButton(job, actions.slice(1))];
   if (heart) actions.unshift(heart);
@@ -790,8 +824,8 @@ let listed = 30;
 function render() {
   const { jobs } = state;
   const filter = document.querySelector("[name=filter]:checked").value;
-  const words = $("search").value.trim().toLocaleLowerCase("tr");
-  const shown = jobs.filter((job) => FILTERS[filter](job) && job.title.toLocaleLowerCase("tr").includes(words));
+  const words = $("search").value.trim().toLocaleLowerCase(locale());
+  const shown = jobs.filter((job) => FILTERS[filter](job) && job.title.toLocaleLowerCase(locale()).includes(words));
   if (document.body.dataset.page === "liste") {
     fillList($("jobs"), shown.slice(0, listed));
     // Uzun liste parça parça eklenir; ilk ekran hemen görünür.
@@ -803,8 +837,8 @@ function render() {
   const done = jobs.filter((job) => job.status === "done");
   $("recent").hidden = !jobs.length;
   $("empty").hidden = shown.length > 0;
-  $("empty-text").textContent = jobs.length ? filter === "fav" && !words ? "Henüz favorin yok. Biten bir indirmenin kalbine dokun." : "Bu aramaya uyan indirme yok." : "Henüz indirme yok, Shizu uyuyor. İndir sekmesinden bir bağlantı ekle.";
-  $("count").textContent = `${shown.length} / ${jobs.length} indirme` + (jobs.length > 180 ? ", en son 200 kayıt tutulur" : "");
+  $("empty-text").textContent = t(!jobs.length ? "list.empty" : filter === "fav" && !words ? "list.no-favorites" : "list.no-match");
+  $("count").textContent = t(jobs.length > 180 ? "list.count-full" : "list.count", { shown: shown.length, total: jobs.length });
   const whole = filter === "all" && !words; // toplu düğmeler yalnızca listenin tamamı görünürken çıkar
   $("clear").hidden = !whole || !done.some((job) => !job.fav);
   $("pause-all").hidden = !whole || active < 2;
@@ -821,12 +855,13 @@ const canNotify = "Notification" in window && isSecureContext;
 function announce(jobs) {
   const finished = jobs.filter((job) => job.status === "done");
   if (finished.length > 1) {
-    toast(`${finished.length} iş tamamlandı`, finished.map((job) => job.title).join(", ").slice(0, 120));
+    toast(t("news.many", { n: finished.length }), finished.map((job) => job.title).join(", ").slice(0, 120));
     jobs = jobs.filter((job) => job.status !== "done");
   }
   for (const job of jobs) {
     if (job.status === "paused") continue;
-    const title = job.status === "done" ? (job.tool ? job.label + " hazır" : "İndirme tamamlandı") : (job.tool ? job.label + " yapılamadı" : "İndirme başarısız");
+    const good = job.status === "done";
+    const title = job.tool ? t(good ? "news.tool-done" : "news.tool-error", { label: fromServer(job.label) }) : t(good ? "news.done" : "news.error");
     toast(title, job.title);
     if (canNotify && document.hidden && $("notify").checked) new Notification(title, { body: job.title, icon: "/icon-192.png" });
   }
@@ -1005,7 +1040,7 @@ const pace = {
     else if (this.average < 13) this.scale = Math.min(1, this.scale * 1.05);
     this.bad = this.scale === .3 && this.average > 90 ? this.bad + 1 : 0;
     if (Math.abs(before - this.scale) > .01) { this.average = 0; remember("pace", this.scale.toFixed(2)); }
-    if (this.bad > 10) { this.bad = 0; painter.reason = "çok yavaş"; painter.stop(); }
+    if (this.bad > 10) { this.bad = 0; painter.reason = t("check.scene-slow"); painter.stop(); }
   },
   size(canvas) {
     const ratio = Math.min(devicePixelRatio || 1, 2) * this.scale;
@@ -1044,8 +1079,8 @@ function updatePool() {
     pool.classList.remove("party");
     pool.style.setProperty("--done", percent / 100);
     const speed = active.reduce((sum, job) => sum + (job.speed || 0), 0);
-    $("pool-text").textContent = `${active.length} indirme sürüyor` + (speed ? ` · ${bytes(speed)}/sn` : "");
-    $("pool-percent").textContent = "%" + Math.floor(percent);
+    $("pool-text").textContent = t(speed ? "pool.active-speed" : "pool.active", { n: active.length, size: bytes(speed) });
+    $("pool-percent").textContent = t("common.percent", { n: Math.floor(percent) });
     pool.hidden = false;
     ocean.set(percent / 100, false);
   } else if (batch.size) {
@@ -1053,8 +1088,8 @@ function updatePool() {
     if (!counted.length) { pool.hidden = true; return; } // hepsi duraklatıldı veya başarısız oldu
     pool.classList.add("party");
     pool.style.setProperty("--done", 1);
-    $("pool-text").textContent = counted.length > 1 ? `${counted.length} indirme tamamlandı!` : "İndirme tamamlandı!";
-    $("pool-percent").textContent = "%100";
+    $("pool-text").textContent = counted.length > 1 ? t("pool.done-many", { n: counted.length }) : t("pool.done");
+    $("pool-percent").textContent = t("common.percent", { n: 100 });
     pool.hidden = false;
     ocean.set(1, true);
     if (ocean.failed && !ocean.still.matches) splash(1.9);
@@ -1140,29 +1175,29 @@ function renderFollows() {
   if ($("follows").dataset.key === key) return;
   $("follows").dataset.key = key;
   $("follows").replaceChildren(...follows.map((item) => {
-    const quality = AUDIO_NAMES[item.choice] || (item.choice === "best" ? "En iyi" : item.choice + "p");
-    const when = new Date(item.checked * 1000).toLocaleString("tr", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-    const check = el("button", { className: "ghost", textContent: "Şimdi bak", "aria-label": "Şimdi bak: " + item.title });
+    const quality = qualityName(item.choice);
+    const when = new Date(item.checked * 1000).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    const check = el("button", { className: "ghost", textContent: t("follow.check"), "aria-label": t("common.for", { label: t("follow.check"), title: item.title }) });
     check.onclick = attempt(async () => {
       check.disabled = true;
-      check.textContent = "Bakılıyor…";
+      check.textContent = t("follow.checking");
       try {
         const { added } = await api("check-follow", { id: item.id });
-        toast(added ? `${added} yeni öğe sıraya eklendi` : "Yeni bir şey yok", item.title);
+        toast(added ? t("follow.found", { n: added }) : t("follow.nothing"), item.title);
       } catch (error) {
-        toast("Denetlenemedi", error.message);
+        toast(t("follow.failed"), error.message);
       }
       $("follows").dataset.key = "";
       await refreshState();
     });
-    const stop = el("button", { className: "ghost", textContent: "Bırak", "aria-label": "Takibi bırak: " + item.title, onclick: attempt(async () => {
-      if (!await ask("Takibi bırak", item.title, [["yes", "Takibi bırak", "outline danger"]])) return;
+    const stop = el("button", { className: "ghost", textContent: t("follow.leave"), "aria-label": t("common.for", { label: t("follow.leave-title"), title: item.title }), onclick: attempt(async () => {
+      if (!await ask(t("follow.leave-title"), item.title, [["yes", t("follow.leave-title"), "outline danger"]])) return;
       await api("unfollow", { id: item.id });
       await refreshState();
     }) });
     return el("li", { className: "follow" + (item.error ? " bad" : "") },
       el("div", {}, el("p", { className: "job-title", textContent: item.title }),
-        el("p", { className: "job-info", textContent: item.error || `${quality} · ${item.added} yeni indi · Son bakış ${when}` })), check, stop);
+        el("p", { className: "job-info", textContent: item.error ? fromServer(item.error) : t("follow.info", { quality, n: item.added, when }) })), check, stop);
   }));
 }
 
@@ -1183,19 +1218,19 @@ async function refreshState() {
     document.querySelectorAll("[data-desktop]").forEach((node) => { node.hidden = Boolean(state.android); });
     document.querySelectorAll("[data-android]").forEach((node) => { node.hidden = !state.android; });
     $("paste").hidden = !(window.MediaShizuApp || navigator.clipboard?.readText);
-    if (state.remote) setHealth("ok", "Bağlı");
-    else if (!state.ffmpeg) setHealth("bad", "FFmpeg yok");
-    else if (!state.js) setHealth("bad", "JS motoru yok");
-    else if (state.waiting === "wifi") setHealth("bad", "Wi-Fi yok");
-    else setHealth("ok", "Hazır");
-    $("cookie-state").textContent = state.cookies ? "Ekli siteler: " + state.cookies.join(", ") : "Çerez dosyası eklenmedi.";
+    if (state.remote) setHealth("ok", t("health.connected"));
+    else if (!state.ffmpeg) setHealth("bad", t("health.ffmpeg"));
+    else if (!state.js) setHealth("bad", t("health.js"));
+    else if (state.waiting === "wifi") setHealth("bad", t("health.wifi"));
+    else setHealth("ok", t("health.ready"));
+    $("cookie-state").textContent = state.cookies ? t("cookie.sites", { sites: state.cookies.join(", ") }) : t("cookie.none");
     $("cookie-remove").hidden = !state.cookies;
     active = render();
     updatePool();
     renderShare();
     renderFollows();
   } catch (error) {
-    setHealth("bad", "Bağlı değil");
+    setHealth("bad", t("health.offline"));
     throw error;
   } finally {
     timer = setTimeout(attempt(refreshState), document.hidden ? 5000 : active ? 700 : 5000);
@@ -1211,8 +1246,8 @@ $("paste").onclick = async () => {
   let text = "";
   try {
     text = window.MediaShizuApp ? MediaShizuApp.clipboard() : await navigator.clipboard.readText();
-  } catch { return showMessage("Pano okunamadı. Bağlantıyı kutuya elle yapıştır."); }
-  if (!takeLinks(text)) showMessage("Panoda bağlantı yok.");
+  } catch { return showMessage(t("link.clipboard-failed")); }
+  if (!takeLinks(text)) showMessage(t("link.none-clipboard"));
 };
 $("url").addEventListener("input", () => { $("result").hidden = true; }); // eski sonuç yeni adrese ait sanılmasın
 $("url").addEventListener("paste", (event) => {
@@ -1225,7 +1260,7 @@ addEventListener("drop", (event) => {
   document.body.classList.remove("dropping");
   if ($("login").open) return;
   location.hash = "indir";
-  if (!takeLinks(event.dataTransfer.getData("text/uri-list") || event.dataTransfer.getData("text"))) showMessage("Bırakılan şeyde bağlantı yok.");
+  if (!takeLinks(event.dataTransfer.getData("text/uri-list") || event.dataTransfer.getData("text"))) showMessage(t("link.none-dropped"));
 });
 
 $("notify-row").hidden = !canNotify;
@@ -1233,21 +1268,21 @@ try { $("notify").checked = canNotify && Notification.permission === "granted" &
 $("notify").onchange = async () => {
   if ($("notify").checked && await Notification.requestPermission() !== "granted") {
     $("notify").checked = false;
-    toast("Bildirim izni yok", "Tarayıcı ayarlarından bu sayfaya izin ver.");
+    toast(t("set.notify-denied"), t("set.notify-denied-text"));
   }
   try { localStorage.setItem("mediashizu-notify", $("notify").checked ? "1" : "0"); } catch { /* saklama kapalı */ }
 };
 $("quit").onclick = attempt(async () => {
-  if (state.jobs.some((job) => ACTIVE.includes(job.status)) && !confirm("Süren indirmeler duraklatılacak. MediaShizu kapansın mı?")) return;
+  if (state.jobs.some((job) => ACTIVE.includes(job.status)) && !confirm(t("quit.ask"))) return;
   await api("quit", {});
   clearTimeout(timer);
-  setHealth("bad", "Kapandı");
-  toast("MediaShizu kapandı", "Bu pencereyi kapatabilirsin.");
+  setHealth("bad", t("health.closed"));
+  toast(t("quit.done"), t("quit.done-text"));
   setTimeout(() => (window.MediaShizuApp ? MediaShizuApp.close() : window.close()), 800);
 });
 $("clear").onclick = attempt(async () => {
   const count = state.jobs.filter((job) => job.status === "done" && !job.fav).length;
-  const answer = await ask("Bitenleri temizle", `${count} kayıt listeden kaldırılacak. İndirdiğin dosyalar silinmez, favorilerin listede kalır.`, [["yes", "Listeden kaldır", "outline"]]);
+  const answer = await ask(t("list.clear"), t("list.clear-text", { n: count }), [["yes", t("list.clear-yes"), "outline"]]);
   if (!answer) return;
   await api("clear", {});
   await refreshState();
@@ -1269,20 +1304,23 @@ $("cookie-file").onchange = async (event) => {
   const [file] = event.target.files;
   event.target.value = "";
   if (!file) return;
-  if (file.size > 900000) { $("cookie-error").textContent = "Dosya çok büyük. Yalnızca gereken sitenin çerezlerini dışa aktar."; $("cookie-error").hidden = false; return; }
+  if (file.size > 900000) { $("cookie-error").textContent = t("cookie.too-big"); $("cookie-error").hidden = false; return; }
   await saveCookies(await file.text());
 };
 $("cookie-remove").onclick = async () => {
-  if (await ask("Çerezleri sil", "Giriş gerektiren içerikler indirilemez olur.", [["yes", "Sil", "outline danger"]])) await saveCookies("");
+  if (await ask(t("cookie.remove"), t("cookie.remove-text"), [["yes", t("cookie.remove-yes"), "outline danger"]])) await saveCookies("");
 };
 let report = "";
 $("diagnose").onclick = attempt(async () => {
   $("diagnose").disabled = true;
   try {
     const { rows, errors } = await api("diagnostics", {});
-    const lines = [...rows, ...errors.map((error) => ["Son hata", error, false])];
+    const lines = [...rows.map(([name, value, ok]) => [fromServer(name), fromServer(value), ok]), ...errors.map((error) => [t("check.last-error"), fromServer(error), false])];
     $("diagnostics").replaceChildren(...lines.map(([name, value, ok]) => el("li", { className: ok ? "" : "bad" }, el("b", { textContent: name + ": " }), value)));
-    report = lines.map(([name, value, ok]) => `${ok ? "✓" : "✗"} ${name}: ${value}`).join("\n") + `\n${navigator.userAgent}\n3B sahne: ${{ ready: painter.worker ? "arka planda" : "ön planda", failed: "kapalı", new: "denenmedi", starting: "hazırlanıyor" }[painter.status]}, boyut ${pace.scale.toFixed(2)}, kare ${Math.round(pace.average)} ms ${painter.reason}`;
+    report = lines.map(([name, value, ok]) => `${ok ? "✓" : "✗"} ${name}: ${value}`).join("\n") + `\n${navigator.userAgent}\n` + t("check.scene", {
+      status: t({ ready: painter.worker ? "check.scene-back" : "check.scene-front", failed: "check.scene-off", new: "check.scene-new", starting: "check.scene-starting" }[painter.status]),
+      size: formatNumber(pace.scale, { maximumFractionDigits: 2 }), n: Math.round(pace.average), reason: fromServer(painter.reason.replace(/^Error: /, "")),
+    });
     $("diagnostics").hidden = $("copy-diagnostics").hidden = false;
   } finally {
     $("diagnose").disabled = false;
@@ -1309,8 +1347,8 @@ function fillSettings() {
   $("settings-error").hidden = $("save-bar").hidden = true;
 }
 $("settings-form").elements.timed.addEventListener("change", (event) => { $("hours").hidden = !event.target.checked; });
-// Adı olmayan alanlar ve tema hemen uygulanır, kaydetmek gerekmez.
-$("settings-form").addEventListener("input", ({ target }) => { if (target.name && target.name !== "theme") $("save-bar").hidden = false; });
+// Adı olmayan alanlar, tema ve dil hemen uygulanır, kaydetmek gerekmez.
+$("settings-form").addEventListener("input", ({ target }) => { if (target.name && !["theme", "language"].includes(target.name)) $("save-bar").hidden = false; });
 $("settings-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.target.elements;
@@ -1319,11 +1357,11 @@ $("settings-form").addEventListener("submit", async (event) => {
       hours: form.timed.checked ? `${form.from.value}-${form.until.value}` : "", tags: form.tags.checked });
     await refreshState();
     fillSettings();
-    toast("Kaydedildi", "Ayarların güncellendi.");
+    toast(t("set.saved"), t("set.saved-text"));
     document.querySelector('.bar nav a[href="#ayarlar"]').focus({ preventScroll: true });
   } catch (error) {
     $("settings-error").textContent = error.message;
-    if (/klasör/i.test(error.message)) form.folder.focus();
+    if (/klasör/i.test(error.source)) form.folder.focus();
     $("settings-error").hidden = false;
   }
 });
@@ -1332,7 +1370,7 @@ function renderShare() {
   $("share-info").hidden = !info;
   $("share-url").textContent = info ? info.url : "";
   $("share-code").textContent = info ? info.code : "";
-  $("toggle-share").textContent = info ? "Bağlantıyı kes" : "Bağlantıyı aç";
+  $("toggle-share").textContent = t(info ? "phone.close" : "phone.open");
 }
 $("toggle-share").onclick = async () => {
   $("share-error").hidden = true;
