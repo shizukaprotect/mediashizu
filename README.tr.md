@@ -214,7 +214,7 @@ python -m unittest discover -s tests      # testler, internet gerekmez
 | `tests/` | Otomatik testler |
 
 Koda dokunan her PR'da testler çalışır ve APK yayımlanmadan derlenir. `main` dalına giden gönderimde de aynısı
-yapılır. Yayımlama yalnızca depoya gizli
+yapılır. Yayımlama yalnızca `engine.py` içindeki `VERSION` daha önce yayımlanmamışsa ve depoya gizli
 imza anahtarı eklenmişse yapılır ([`SECURITY.md`](SECURITY.md)). `android/test.keystore` yalnızca kendi denemelerin içindir.
 
 <a id="belgeler"></a>

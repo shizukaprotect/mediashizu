@@ -214,7 +214,7 @@ python -m unittest discover -s tests      # tests, no internet needed
 | `tests/` | Automated tests |
 
 Every pull request that touches the code runs the tests and builds the APK without publishing it. A push to `main` does
-the same, and the APK is then published only if a private signing key
+the same. The APK is then published only if `VERSION` in `engine.py` has not been released yet and a private signing key
 has been added to the repository ([`SECURITY.md`](SECURITY.md)). `android/test.keystore` is for your own test builds.
 
 <a id="documentation"></a>
