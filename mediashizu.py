@@ -48,7 +48,7 @@ PAGES = {
 # Uygulamanın içinden okunabilen lisans metinleri.
 LICENCES = {"/lisans/gpl": "LICENSE", "/lisans/parcalar": "LICENSE-3RDPARTY.md", "/lisans/maskot": "web/LISANS-maskot.txt", "/lisans/yazi": "web/OFL-DMSans.txt"}
 # Bağlı telefonun gördüğü alanlar; yeni eklenen bir alan kendiliğinden sızmasın diye tek tek yazılır.
-REMOTE_FIELDS = ("id", "url", "item", "title", "thumb", "choice", "clip", "subtitle", "tags", "group", "tool", "label", "status", "percent", "speed",
+REMOTE_FIELDS = ("id", "url", "item", "title", "thumb", "choice", "clip", "subtitle", "tags", "video", "audio", "group", "tool", "label", "status", "percent", "speed",
                  "eta", "size", "error", "note", "missing", "fav", "now", "stopping", "created")
 CSP = ("default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; media-src 'self'; manifest-src 'self'; "
        "img-src 'self' https: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
@@ -495,7 +495,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/analyze": lambda: engine.analyze(data.get("url"), data.get("whole_list") is True, public_only=self.remote),
             "/api/add": lambda: engine.add(
                 data.get("items"), data.get("choice"), data.get("start"), data.get("end"), data.get("subtitle"),
-                data.get("group"), data.get("force") is True, self.remote, data.get("tags")),
+                data.get("group"), data.get("force") is True, self.remote, data.get("tags"), data.get("video"), data.get("audio")),
             "/api/favorite": lambda: engine.favorite(data.get("id"), data.get("on")),
             "/api/pause-all": engine.pause_all,
             "/api/resume-all": engine.resume_all,

@@ -366,6 +366,36 @@ function showResult(data) {
     box.append(el("details", { className: "extras" }, el("summary", { textContent: t("result.extras") }), el("div", {}, ...fields)));
   }
 
+  const formats = { video: null, audio: null };
+  const { video: pictures = [], audio: sounds = [] } = data.formats || {};
+  if (hasVideo && pictures.length + sounds.length > 1) {
+    const choose = (rows, describeRow) => el("select", {}, el("option", { value: "", textContent: t("result.format-auto") }),
+      ...rows.map((row) => el("option", { value: row.id, textContent: describeRow(row).filter(Boolean).join(" · ") })));
+    formats.video = choose(pictures, (row) => [(row.side ? row.side + "p" : "") + (row.fps > 30 ? row.fps : ""), row.hdr ? "HDR" : "", row.codec, row.ext, bytes(row.size), row.sound ? t("result.format-sound") : ""]);
+    formats.audio = choose(sounds, (row) => [row.codec, row.rate ? row.rate + " kbps" : "", row.language ? languageName(row.language) : "", row.ext, bytes(row.size)]);
+    const field = (label, input) => el("label", {}, el("span", { className: "tag", textContent: t(label) }), input);
+    box.append(el("details", { className: "extras formats" }, el("summary", { textContent: t("result.formats") }),
+      el("div", {}, field("result.format-video", formats.video), field("result.format-audio", formats.audio), el("p", { className: "note", textContent: t("result.format-note") }))));
+    formats.video.onchange = () => {
+      // Kalite düğmesi seçilen görüntüyle aynı kalır.
+      const { side } = pictures.find((row) => row.id === formats.video.value) || {};
+      if (side) box.querySelector(`[name=choice][value="${side}"]`).checked = true;
+      limitFormats();
+    };
+  }
+  /** Yalnızca ses inerken görüntü, kendi sesi olan görüntüde de ses seçilemez. */
+  function limitFormats() {
+    if (!formats.video) return;
+    formats.video.disabled = Boolean(AUDIO_NAMES[chosen()]);
+    if (formats.video.disabled) formats.video.value = "";
+    formats.audio.disabled = Boolean(pictures.find((row) => row.id === formats.video.value)?.sound);
+    if (formats.audio.disabled) formats.audio.value = "";
+  }
+  function forgetPicture() {
+    if (formats.video) formats.video.value = "";
+    limitFormats();
+  }
+
   const toggle = (label, checked) => {
     const input = el("input", { type: "checkbox", role: "switch", checked: Boolean(checked) });
     return [input, el("label", { className: "switch" }, input, el("span", { textContent: t(label) }))];
@@ -383,7 +413,10 @@ function showResult(data) {
     chipRow.hidden = !chips.children.length;
     mark(pressed);
   };
-  box.onchange = () => mark(); // elle değiştirilen seçim artık ön ayarın aynısı değildir
+  box.onchange = ({ target }) => {
+    mark(); // elle değiştirilen seçim artık ön ayarın aynısı değildir
+    if (target.name === "choice") forgetPicture();
+  };
   function pick(preset) {
     picked = preset;
     box.querySelector(`[name=choice][value="${closest(preset.choice)}"]`).checked = true;
@@ -394,6 +427,7 @@ function showResult(data) {
       else extra.subtitle.value = code || "";
     }
     tags.checked = preset.tags;
+    forgetPicture();
     mark(preset.id);
   }
   if (!state.remote) {
@@ -410,6 +444,8 @@ function showResult(data) {
       const choice = chosen();
       const request = {
         ...selection(),
+        video: formats.video?.value || null,
+        audio: formats.audio?.value || null,
         group: isList && data.named !== false ? data.title : null,
         start: extra.start ? seconds(extra.start.value) : null,
         end: extra.end ? seconds(extra.end.value) : null,
@@ -453,6 +489,7 @@ function showResult(data) {
   }
   drawChips();
   if (picked) pick(picked);
+  limitFormats();
   box.hidden = false;
 }
 
@@ -852,8 +889,8 @@ async function removeDone(job) {
   await refreshState();
 }
 
-async function downloadAgain({ url, item, title, thumb, choice, clip, subtitle, tags, group }) {
-  await api("add", { items: [{ url, item, title, thumb }], choice, start: clip?.[0], end: clip?.[1], subtitle, tags, group, force: true });
+async function downloadAgain({ url, item, title, thumb, choice, clip, subtitle, tags, video, audio, group }) {
+  await api("add", { items: [{ url, item, title, thumb }], choice, start: clip?.[0], end: clip?.[1], subtitle, tags, video, audio, group, force: true });
   await refreshState();
 }
 

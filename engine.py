@@ -43,6 +43,11 @@ MAX_ERRORS = 500
 MAX_FOLLOWS = 50
 MAX_FAVORITES = 500
 MAX_PRESETS = 20
+MAX_FORMATS = 60
+FORMAT_ID = re.compile(r"[A-Za-z0-9_.-]{1,80}")
+CODECS = (("avc", "H.264"), ("h264", "H.264"), ("hev", "H.265"), ("hvc", "H.265"), ("h265", "H.265"), ("av01", "AV1"), ("vp9", "VP9"), ("vp09", "VP9"),
+          ("vp8", "VP8"), ("vp08", "VP8"), ("mp4a", "AAC"), ("aac", "AAC"), ("opus", "Opus"), ("vorbis", "Vorbis"), ("mp3", "MP3"),
+          ("ec-3", "E-AC-3"), ("ac-3", "AC-3"), ("flac", "FLAC"))
 NAMES = ("title", "uploader-title", "date-title")
 FOLDERS = ("", "site", "uploader")
 MAX_LEAD = 50  # adın önüne eklenen bölüm; başlık da bu kadar kısalır, toplam uzunluk değişmez (bayt)
@@ -97,6 +102,7 @@ ERROR_HINTS = (
     (r"http error 403", "Site indirmeyi reddetti. MediaShizu'yu yeniden başlatıp güncelle, sonra tekrar dene."),
     (r"http error 404|video unavailable|has been removed", "İçerik bulunamadı veya kaldırılmış."),
     (parts.PAGE, "Site dosya yerine bir sayfa gönderdi. Bağlantının süresi dolmuş veya giriş gerekiyor olabilir."),
+    (r"requested format is not available", "Seçilen biçim bu bağlantıda yok. Bağlantıyı yeniden getirip başka bir biçim seç."),
     (r"no space left", "Diskte yer kalmadı."),
     (r"ffmpeg", "Dosya dönüştürülemedi (FFmpeg hatası)."),
     (r"timed out|getaddrinfo|name resolution|connection|network", "Bağlantı kurulamadı. İnternetini kontrol et."),
@@ -167,6 +173,36 @@ def valid_choice(choice: object) -> str:
     if choice not in AUDIO_FORMATS and choice != "best" and not re.fullmatch(r"[1-9][0-9]{1,3}", choice):
         raise UserError("Geçersiz kalite seçimi.")
     return choice
+
+
+def codec_name(codec: object) -> str:
+    text = str(codec or "").lower()
+    if text in ("", "none"):
+        return ""
+    return next((name for start, name in CODECS if text.startswith(start)), clean_text(text.split(".")[0], 12))
+
+
+def list_formats(formats: list[dict], duration: object) -> dict:
+    """Sitenin sunduğu görüntü ve ses biçimleri, iyiden kötüye. Kimliği güvenle yazılamayanlar gösterilmez."""
+    number = lambda value: value if isinstance(value, (int, float)) and value > 0 else 0  # noqa: E731
+    video, audio = [], []
+    for fmt in formats:
+        key = str(fmt.get("format_id") or "")
+        silent, blind = fmt.get("acodec") == "none", fmt.get("vcodec") == "none"
+        if not FORMAT_ID.fullmatch(key) or fmt.get("has_drm") or (silent and blind):
+            continue
+        rate = number(fmt.get("tbr")) or number(fmt.get("abr"))
+        size = number(fmt.get("filesize")) or number(fmt.get("filesize_approx")) or rate * 125 * number(duration)
+        row = {"id": key, "ext": clean_text(fmt.get("ext"), 8), "size": int(size), "rate": round(rate)}
+        if blind:
+            audio.append(row | {"codec": codec_name(fmt.get("acodec")), "language": clean_text(fmt.get("language"), 20)})
+        else:
+            sides = [side for side in (number(fmt.get("width")), number(fmt.get("height"))) if side]
+            video.append(row | {"side": int(min(sides, default=0)), "fps": round(number(fmt.get("fps"))), "codec": codec_name(fmt.get("vcodec")),
+                                "hdr": str(fmt.get("dynamic_range") or "SDR") != "SDR", "sound": not silent})
+    video.sort(key=lambda row: (row["side"], row["fps"], row["rate"]), reverse=True)
+    audio.sort(key=lambda row: row["rate"], reverse=True)
+    return {"video": video[:MAX_FORMATS], "audio": audio[:MAX_FORMATS]}
 
 
 def safe_name(text: object, most: int = 200) -> str:
@@ -914,6 +950,7 @@ class Engine:
             "video": sorted(sizes, reverse=True),
             "sizes": {str(k): int(v) for k, v in sizes.items() if v},
             "has_video": has_video,
+            "formats": list_formats(formats, info.get("duration")) if self.ffmpeg else None,  # birleştirmek FFmpeg ister
             "subtitles": sorted(k for k in info.get("subtitles") or {} if SUBTITLE_CODE.fullmatch(k)),
             "has_list": bool(query.get("list")) and not whole_list,
         }
@@ -931,8 +968,9 @@ class Engine:
         return start or 0, end
 
     def add(self, items: object, choice: object, start: object = None, end: object = None, subtitle: object = None,
-            group: object = None, force: bool = False, public_only: bool = False, tags: object = None) -> dict:
-        """tags verilmezse Ayarlar'daki etiket seçimi geçerlidir."""
+            group: object = None, force: bool = False, public_only: bool = False, tags: object = None,
+            video: object = None, audio: object = None) -> dict:
+        """tags verilmezse Ayarlar'daki etiket seçimi geçerlidir. video ve audio, sitenin biçim kimlikleridir."""
         clip = self._clip(start, end)
         if (clip or subtitle) and not self.ffmpeg:
             raise UserError("Kesit ve altyazı için FFmpeg gerekiyor.")
@@ -943,6 +981,14 @@ class Engine:
         if subtitle and not SUBTITLE_CODE.fullmatch(str(subtitle)):
             raise UserError("Altyazı dili geçersiz.")
         choice = self._check_choice(choice)
+        for key in (video, audio):
+            if key and (not isinstance(key, str) or not FORMAT_ID.fullmatch(key)):
+                raise UserError("Biçim seçimi geçersiz.")
+        if video or audio:
+            if not self.ffmpeg:
+                raise UserError("Bu işlem için FFmpeg gerekiyor.")
+            if not isinstance(items, list) or len(items) != 1:
+                raise UserError("Biçim tek videoda seçilebilir.")
         if not isinstance(items, list) or not 1 <= len(items) <= MAX_PLAYLIST:
             raise UserError("İndirilecek bir şey seç.")
         folder = safe_name(group) if group and self.settings["lists"] else ""
@@ -966,6 +1012,8 @@ class Engine:
                 "force": force,
                 "subtitle": str(subtitle) if subtitle else None,
                 "tags": tags if isinstance(tags, bool) else None,
+                "video": video if video and choice not in AUDIO_FORMATS else None,
+                "audio": audio or None,
                 "status": "queued",
                 "percent": 0,
                 "speed": None,
@@ -1000,7 +1048,12 @@ class Engine:
 
     @staticmethod
     def _same_key(job: dict) -> tuple:
-        return job["url"], job["item"], job["choice"], str(job.get("clip")), job.get("subtitle")
+        return *Engine._content_key(job), job["choice"], str(job.get("clip"))
+
+    @staticmethod
+    def _content_key(job: dict) -> tuple:
+        """Bu alanları aynı olan indirmeler aynı dosyayı yeniler, farklı olanlar yan yana durur."""
+        return job["url"], job["item"], job.get("subtitle"), job.get("video"), job.get("audio")
 
     def _pump(self) -> None:
         with self.lock:
@@ -1035,7 +1088,7 @@ class Engine:
             except OSError:  # aynı adda bir dosya olabilir; indirilen kaybolmasın, ana klasöre konur
                 job.pop("place", None)
         folder = self._home(job)
-        same = lambda other: (other["url"], other["item"], other.get("subtitle")) == (job["url"], job["item"], job.get("subtitle"))  # noqa: E731
+        same = lambda other: self._content_key(other) == self._content_key(job)  # noqa: E731
         with self.lock:
             others = [other for other in self.jobs.values() if other is not job and other["path"]]
             taken = {other["path"] for other in others if not same(other)}
@@ -1087,12 +1140,15 @@ class Engine:
             options["overwrites"] = True
         if self.settings["limit"]:
             options["ratelimit"] = self.settings["limit"] * 1024 * 1024
+        # Kimlik tırnak içinde süzgeç olarak yazılır; "mp4" veya "best" adlı bir biçim yt-dlp'nin kısaltmasıyla karışmaz.
+        exact = lambda kind, key: f"{kind}[format_id='{key}']"  # noqa: E731
+        video, audio = job.get("video"), job.get("audio")
         # Tek içerik beklenen adres liste çıkarsa hepsi değil, yalnızca ilki iner.
         options["playlist_items"] = str(job["item"] or 1)
         if choice in AUDIO_FORMATS:
             codec, bitrate = AUDIO_FORMATS[choice]
             label = f"{bitrate}k" if bitrate else "ses"
-            options["format"] = "ba[ext=m4a]/ba/b" if codec == "m4a" else "ba/b"
+            options["format"] = exact("ba", audio) if audio else "ba[ext=m4a]/ba/b" if codec == "m4a" else "ba/b"
             post.append({"key": "FFmpegExtractAudio", "preferredcodec": codec, "preferredquality": bitrate})
             if tags:
                 options["writethumbnail"] = True
@@ -1104,6 +1160,10 @@ class Engine:
         else:
             label = "%(height&{}p|video)s"
             options["format"] = "bv*+ba/b" if self.ffmpeg else "b"
+            if video:  # görüntünün kendi sesi varsa yt-dlp ikinci sesi eklemez
+                options["format"] = f"{exact('bv*', video)}+{exact('ba', audio)}" if audio else f"{exact('bv*', video)}+ba/{exact('bv*', video)}"
+            elif audio:
+                options["format"] = f"bv+{exact('ba', audio)}"
             # "res:1080" üst sınırdır; eşitlikte her cihazda açılan H.264 + AAC seçilir.
             options["format_sort"] = ["res" if choice == "best" else f"res:{choice}", "fps", "vcodec:h264", "acodec:aac"]
             # Site ses kodeğini bildirmediğinde yt-dlp MKV seçer; MP4 daha çok cihazda açılır.

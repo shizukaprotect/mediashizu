@@ -744,6 +744,63 @@ class EngineTest(unittest.TestCase):
         del jobs[0]["tags"]  # eski kayıt
         self.assertEqual(self.engine._job_options(jobs[0], ROOT / "is")["postprocessors"], [])
 
+    # ---------- biçim seçimi ----------
+    FORMATS = [
+        {"format_id": "sb0", "vcodec": "none", "acodec": "none"},
+        {"format_id": "140", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 128, "ext": "m4a", "filesize": 1000, "language": "tr"},
+        {"format_id": "251", "vcodec": "none", "acodec": "opus", "tbr": 160, "ext": "webm"},
+        {"format_id": "22", "vcodec": "avc1.64001F", "acodec": "mp4a.40.2", "width": 720, "height": 1280, "fps": 30, "ext": "mp4", "filesize_approx": 5000.7},
+        {"format_id": "701-hdr", "vcodec": "av01.0.13M", "acodec": "none", "width": 3840, "height": 2160, "fps": 59.94, "ext": "mp4", "dynamic_range": "HDR10"},
+        {"format_id": "x'] or b[", "vcodec": "avc1", "acodec": "none", "height": 480},
+        {"format_id": "drm", "vcodec": "avc1", "acodec": "none", "height": 480, "has_drm": True},
+        {"format_id": "0", "ext": "mp4"},
+    ]
+
+    def test_offered_formats_are_described(self):
+        found = engine.list_formats(self.FORMATS, 10)
+        self.assertEqual([row["id"] for row in found["video"]], ["701-hdr", "22", "0"])
+        self.assertEqual([row["id"] for row in found["audio"]], ["251", "140"])
+        hdr, both, plain = found["video"]
+        self.assertEqual((hdr["side"], hdr["fps"], hdr["codec"], hdr["hdr"], hdr["sound"], hdr["size"]), (2160, 60, "AV1", True, False, 0))
+        self.assertEqual((both["side"], both["codec"], both["sound"], both["size"]), (720, "H.264", True, 5000))
+        self.assertEqual((plain["codec"], plain["sound"]), ("", True))
+        self.assertEqual((found["audio"][0]["size"], found["audio"][1]["language"]), (200_000, "tr"))  # hızdan hesaplanan boyut
+        info = {"title": "x", "duration": 10, "formats": self.FORMATS}
+        self.engine.ffmpeg = "ffmpeg"
+        self.assertEqual(self.engine._describe_single(self.base, info, False)["formats"], found)
+        self.engine.ffmpeg = None
+        self.assertIsNone(self.engine._describe_single(self.base, info, False)["formats"])
+
+    def test_exact_format_reaches_the_downloader(self):
+        self.asleep()
+        self.engine.ffmpeg = "ffmpeg"
+        item = [{"url": self.base + "a.mp4"}]
+        wanted = {("1080", "137", "140"): "bv*[format_id='137']+ba[format_id='140']", ("1080", "137", None): "bv*[format_id='137']+ba/bv*[format_id='137']",
+                  ("1080", None, "140"): "bv+ba[format_id='140']", ("m4a", "137", "251"): "ba[format_id='251']", ("m4a", None, None): "ba[ext=m4a]/ba/b",
+                  ("1080", None, None): "bv*+ba/b"}
+        for (choice, video, audio), selector in wanted.items():
+            self.assertEqual(self.engine.add(item, choice, video=video, audio=audio)["added"], 1)  # farklı seçim aynı indirme sayılmaz
+            self.assertEqual(self.engine._job_options(list(self.engine.jobs.values())[-1], ROOT / "is")["format"], selector)
+        for bad in ("137+140", "a']/b[", "best/worst", "x y", 137, ["137"], "a" * 81, "ı"):
+            for kind in ("video", "audio"):
+                with self.assertRaises(engine.UserError, msg=bad):
+                    self.engine.add(item, "1080", **{kind: bad})
+        with self.assertRaises(engine.UserError):
+            self.engine.add(item + [{"url": self.base + "b.mp4"}], "1080", video="137")
+        self.engine.ffmpeg = None
+        with self.assertRaises(engine.UserError):
+            self.engine.add(item, "1080", video="22")
+
+    def test_formats_of_one_video_stay_side_by_side(self):
+        self.asleep()
+        self.engine.ffmpeg = "ffmpeg"
+        paths = []
+        for video in ("137", "303", "137"):
+            self.engine.add([{"url": self.base + "a.mp4"}], "1080", video=video, force=True)
+            paths.append(self.place(list(self.engine.jobs.values())[-1]))
+        self.assertNotEqual(paths[0], paths[1])
+        self.assertEqual(paths[0], paths[2])
+
     # ---------- dosya adları ----------
     INFO = {"uploader": "Örnek / Kanal: \"1\"", "upload_date": "20260315", "webpage_url": "https://www.example.com:8080/izle?v=1"}
 
