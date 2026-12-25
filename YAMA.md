@@ -1,6 +1,6 @@
 # MediaShizu sürüm notları
 
-## Yayımlanmadı
+## 1.0.1
 
 ### Sponsor bölümleri
 

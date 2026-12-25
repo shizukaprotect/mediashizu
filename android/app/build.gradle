@@ -13,7 +13,7 @@ android {
         minSdk 24
         targetSdk 34
         versionCode 2000 + buildNumber // depo yeniden kurulup sayaç sıfırlansa da güncelleme geri gitmesin
-        versionName "1.0.0.${buildNumber}"
+        versionName "1.0.1.${buildNumber}"
     }
     // Asıl imza anahtarı depoda durmaz; GitHub'daki gizli değerlerden gelir (SECURITY.md).
     // Anahtar yoksa herkesin bildiği test anahtarı kullanılır, o APK yalnızca denemek içindir.

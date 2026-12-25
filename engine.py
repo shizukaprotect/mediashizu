@@ -29,7 +29,7 @@ from yt_dlp.utils import DownloadCancelled, DownloadError, download_range_func, 
 import parts
 import studio
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 DATA_DIR = Path(os.environ.get("MEDIASHIZU_DATA") or Path.home() / ".mediashizu")
 IS_TERMUX = "com.termux" in os.environ.get("PREFIX", "")
