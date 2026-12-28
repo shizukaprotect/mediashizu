@@ -711,7 +711,7 @@ class EngineTest(unittest.TestCase):
         self.engine.save_preset({"name": "  Müzik\n arşivi ", "choice": "mp3-320", "subtitle": "tr", "tags": True, "default": True, "exec": "rm"})
         self.engine.save_preset({"name": "Dizi", "choice": "720", "subtitle": "en-GB", "default": True})
         music, series = self.engine.snapshot()["presets"]
-        self.assertEqual(music, {"id": music["id"], "name": "Müzik arşivi", "choice": "mp3-320", "subtitle": "", "tags": True, "sponsors": False, "default": False})
+        self.assertEqual(music, {"id": music["id"], "name": "Müzik arşivi", "choice": "mp3-320", "subtitle": "", "tags": True, "sponsors": False, "extra": "", "default": False})
         self.assertEqual((series["subtitle"], series["tags"], series["default"]), ("en-GB", False, True))
         for bad in ({"name": ""}, {"name": "x", "choice": "bv*+ba --exec x"}, {"name": "x", "choice": None}, {"name": "x", "choice": "720", "subtitle": "all,-x"},
                     {"name": "x", "choice": "best", "id": "yok"}, {"name": "MÜZİK ARŞİVİ".replace("İ", "i"), "choice": "best"}):
@@ -725,6 +725,44 @@ class EngineTest(unittest.TestCase):
             again.remove_preset(music["id"])
         with mock.patch.object(engine, "MAX_PRESETS", 1), self.assertRaises(engine.UserError):
             again.save_preset({"name": "Bir daha", "choice": "best"})
+
+    def test_extra_options_are_limited_to_the_list(self):
+        self.assertEqual(engine.read_extra(" --limit-rate 2.5M  -S vcodec:av01,+size --embed-chapters --retries=9 "),
+                         {"--limit-rate": 2621440, "--format-sort": ["vcodec:av01", "+size"], "--embed-chapters": True, "--retries": 9})
+        self.assertEqual(engine.read_extra(None), {})
+        for bad in ("--exec rm", "--exec=rm", "-o /tmp/x", "--paths x", "--proxy http://a.example", "--cookies x", "--config-locations x", "--external-downloader x",
+                    "--downloader-args a:b", "--postprocessor-args a:b", "--ffmpeg-location x", "--plugin-dirs x", "--load-info-json x", "--batch-file x", "--username x",
+                    "--extractor-args a:b", "--enable-file-urls", "--no-check-certificates", "https://a.example/", "-", "--",
+                    "--limit", "--limit-rate", "--limit-rate 1K", "--limit-rate x", "--limit-rate --retries", "--retries 51", "--retries -1", "--retries ²", "--retries " + "9" * 200,
+                    "--sleep-interval 61", "--format-sort a;b", "--format-sort vcodec:$(id)", "--merge-output-format exe", "--embed-chapters=1", "--force-ipv4=x", "-S fps " * 60):
+            with self.assertRaises(engine.UserError, msg=bad):
+                engine.read_extra(bad)
+            with self.assertRaises(engine.UserError, msg=bad):
+                self.engine.save_preset({"name": "x", "choice": "best", "extra": bad})
+            with self.assertRaises(engine.UserError, msg=bad):
+                self.engine.add([{"url": "https://example.com/a.mp4"}], "best", extra=bad)
+
+    def test_extra_options_reach_the_download(self):
+        self.asleep()
+        self.engine.ffmpeg = "ffmpeg"
+        line = "--limit-rate 8M --format-sort vcodec:vp9 --merge-output-format mkv --embed-chapters --force-ipv4 --sleep-requests 2"
+        self.engine.save_preset({"name": "Yavaş", "choice": "720", "extra": line.replace(" ", "  ")})
+        self.assertEqual(engine.Engine().snapshot()["presets"][0]["extra"], line)
+        self.engine.settings["limit"] = 3
+        item = [{"url": "https://example.com/a.mp4"}]
+        self.engine.add(item, "720", extra=line)
+        self.engine.add([{"url": "https://example.com/b.mp4"}], "mp3-320", extra=line, tags=False)
+        video, audio = [self.engine._job_options(job, ROOT) for job in self.engine.jobs.values()]
+        self.assertEqual(video["ratelimit"], 3 * 1024 * 1024)
+        self.assertEqual(video["format_sort"][:2], ["res:720", "vcodec:vp9"])
+        self.assertEqual((video["merge_output_format"], video["source_address"], video["sleep_interval_requests"]), ("mkv", "0.0.0.0", 2))
+        self.assertNotIn("merge_output_format", audio)
+        self.assertEqual(audio["format_sort"], ["vcodec:vp9"])
+        self.assertIn({"key": "FFmpegMetadata", "add_metadata": False, "add_chapters": True}, audio["postprocessors"])
+        with mock.patch.object(engine, "is_private", return_value=False):
+            with self.assertRaises(engine.UserError):  # telefon yalnızca sahibinin kaydettiği satırı kullanabilir
+                self.engine.add(item, "720", extra="--retries 1", public_only=True)
+            self.assertEqual(self.engine.add([{"url": "https://example.com/c.mp4"}], "720", extra=line, public_only=True)["added"], 1)
 
     def test_damaged_presets_do_not_lose_the_rest(self):
         self.asleep()

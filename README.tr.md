@@ -56,7 +56,7 @@ ilerlemenle birlikte denizde yüzer, hepsi bitince suya dalar.
 - **Dosya başına 16 bağlantıya kadar,** sunucu izin verirse. Varsayılan 8. İnternet hızının üstüne çıkamaz.
 - **Kaldığı yerden sürer.** Duraklatınca, internet kopunca veya uygulama kapanınca, sunucu izin veriyorsa baştan başlamaz.
 - **Liste, kesit ve altyazı.** Listeden seç, videonun yalnızca bir bölümünü indir veya altyazıyı göm.
-- **Ön ayarlar.** Kalite, altyazı ve etiket seçimini bir adla sakla, tek dokunuşla kullan.
+- **Ön ayarlar.** Kalite, altyazı ve etiket seçimini bir adla sakla, tek dokunuşla kullan. Ön ayara `--limit-rate 2M --embed-chapters` gibi birkaç yt-dlp seçeneği de yazılabilir. Yalnızca kısa bir listedeki seçenekler kabul edilir; komut çalıştıran veya dosya seçen yoktur.
 - **Biçim seçimi.** Tek videoda görüntüyü ve sesi çözünürlük, codec ve tahmini boyuta bakarak ayrı ayrı seç.
 - **Özel indirme.** Biten iş listede ve raporda yer almaz, dosya kalır.
 - **Bilgisayarın telefonundan.** Aynı Wi-Fi'daki bir telefon, bilgisayardaki MediaShizu'yu kodla kullanabilir.
