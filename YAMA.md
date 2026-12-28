@@ -1,5 +1,10 @@
 # MediaShizu sürüm notları
 
+## 1.1.0
+
+- **Ön ayarlara ek seçenekler:** bir ön ayara `--limit-rate 2M --embed-chapters` gibi yt-dlp seçenekleri yazılabilir. Hız sınırı, yeniden deneme, bekleme, biçim sıralaması, birleştirme biçimi, bölüm işaretleri ve IPv4 için on seçenek kabul edilir. Komut çalıştıran veya dosya seçen seçenekler kabul edilmez.
+- **Güncelleme uygulamaları:** APK'nın içindeki sürüm artık sürüm sayfasındakiyle aynı yazılır, Obtainium gibi uygulamalar yeni sürümü doğru tanır. Nasıl kurulacağı README'de.
+
 ## 1.0.1
 
 ### Sponsor bölümleri
