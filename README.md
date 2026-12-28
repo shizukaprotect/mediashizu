@@ -124,6 +124,16 @@ Open the **⋯** menu of a finished download and choose **Convert**:
 The APK is signed with the developer's private key. Download it only from the Releases page here. The signing
 fingerprint is in [`SECURITY.md`](SECURITY.md).
 
+#### Updates
+
+MediaShizu updates its download engine, but does not look for new versions of itself. The free, open-source app [Obtainium](https://github.com/ImranR98/Obtainium) can do that for you:
+
+1. In Obtainium open **Add app** and paste this address: `https://github.com/shizukaprotect/mediashizu`
+2. Under **Filter links by regex** enter `^MediaShizu\.apk$`, or `eski` for an old 32-bit phone. Tap **Add**.
+
+Obtainium takes the APK from the same Releases page and tells you when there is a new one. Android installs an update over
+your app only if it is signed with the same key, and your data stays.
+
 ### Windows, macOS and Linux
 
 1. Install [Python 3.10 or newer](https://www.python.org/downloads/). On Windows tick **Add python.exe to PATH**. On Debian and Ubuntu also install `python3-venv`.

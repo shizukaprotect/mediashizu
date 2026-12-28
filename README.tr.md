@@ -124,6 +124,16 @@ Biten bir indirmenin **⋯** menüsünden **Dönüştür**'ü seç:
 APK, geliştiricinin gizli anahtarıyla imzalıdır. Yalnızca buradaki Sürümler sayfasından indir. İmza parmak izi
 [`SECURITY.md`](SECURITY.md) dosyasındadır.
 
+#### Güncelleme
+
+MediaShizu indirme motorunu günceller, ama kendi yeni sürümüne bakmaz. Ücretsiz ve açık kaynaklı [Obtainium](https://github.com/ImranR98/Obtainium) bunu senin için yapabilir:
+
+1. Obtainium'da **Uygulama ekle**'yi aç ve şu adresi yapıştır: `https://github.com/shizukaprotect/mediashizu`
+2. **Filter links by regular expression** kutusuna `^MediaShizu\.apk$` yaz, eski 32 bit telefonda ise `eski`. **Ekle**'ye dokun.
+
+Obtainium APK'yı aynı Sürümler sayfasından alır ve yenisi çıkınca haber verir. Android, güncellemeyi yalnızca aynı anahtarla
+imzalanmışsa uygulamanın üstüne kurar. Verilerin yerinde kalır.
+
 ### Windows, macOS ve Linux
 
 1. [Python 3.10 veya üstünü](https://www.python.org/downloads/) kur. Windows'ta **Add python.exe to PATH** kutusunu işaretle. Debian ve Ubuntu'da `python3-venv` paketini de kur.
