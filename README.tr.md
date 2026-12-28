@@ -55,6 +55,7 @@ ilerlemenle birlikte denizde yüzer, hepsi bitince suya dalar.
 - **Kaliteyi sen seç.** Sitenin sunduğu en iyi kaliteye kadar video veya yalnızca ses: MP3 (320 / 192 kbps) ya da M4A, başlık ve kapakla.
 - **Dosya başına 16 bağlantıya kadar,** sunucu izin verirse. Varsayılan 8. İnternet hızının üstüne çıkamaz.
 - **Kaldığı yerden sürer.** Duraklatınca, internet kopunca veya uygulama kapanınca, sunucu izin veriyorsa baştan başlamaz.
+- **Daha sonra indir.** Başlama saatini seç, örneğin gece 02:00. O sırada pencereyi kapatabilirsin; cihaz kapalı veya uykudaysa indirme MediaShizu yeniden çalışınca başlar. Android 12 ve sonrasında sistem biraz geç başlatabilir.
 - **Liste, kesit ve altyazı.** Listeden seç, videonun yalnızca bir bölümünü indir veya altyazıyı göm.
 - **Ön ayarlar.** Kalite, altyazı ve etiket seçimini bir adla sakla, tek dokunuşla kullan. Ön ayara `--limit-rate 2M --embed-chapters` gibi birkaç yt-dlp seçeneği de yazılabilir. Yalnızca kısa bir listedeki seçenekler kabul edilir; komut çalıştıran veya dosya seçen yoktur.
 - **Biçim seçimi.** Tek videoda görüntüyü ve sesi çözünürlük, codec ve tahmini boyuta bakarak ayrı ayrı seç.

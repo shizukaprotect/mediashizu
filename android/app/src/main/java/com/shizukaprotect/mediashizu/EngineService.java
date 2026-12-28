@@ -23,6 +23,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.text.format.DateUtils;
 import android.util.Log;
 
 import com.yausername.ffmpeg.FFmpeg;
@@ -76,10 +77,12 @@ public class EngineService extends Service {
     private static String address;
     private static String key;
     private static String failure;
+    private static EngineService running;
 
     private Process process;
     private boolean started;
     private boolean busy;
+    private long nextStart; // ileri bir saate kurulan ilk indirme (saniye), yoksa 0
     private ConnectivityManager.NetworkCallback network;
     private int finishedCount;
     private PowerManager.WakeLock wakeLock;
@@ -101,9 +104,22 @@ public class EngineService extends Service {
         else context.startService(intent);
     }
 
+    /** Kurulan indirmenin saati geldi: motor uyuyorsa uyanır, kapanmışsa yeniden açılır. */
+    static void wake(Context context) {
+        if (running != null) running.stayAwake();
+        else start(context);
+    }
+
+    /** İndirme başlayana kadar işlemciyi ayakta tutar; başlayınca süreyi setBusy uzatır. */
+    private void stayAwake() {
+        prepareLocks();
+        if (!busy) wakeLock.acquire(TimeUnit.MINUTES.toMillis(3));
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        createChannels();
+        running = this;
+        createChannels(this);
         Notification notification = notification(getString(R.string.notify_open), getString(R.string.notify_idle), -1);
         if (Build.VERSION.SDK_INT >= 29) startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         else startForeground(1, notification);
@@ -113,6 +129,7 @@ public class EngineService extends Service {
             failure = null;
             status = R.string.start_begin;
             watchNetwork();
+            stayAwake();
             new Thread(this::run, "engine").start();
         }
         return START_NOT_STICKY;
@@ -146,16 +163,20 @@ public class EngineService extends Service {
         getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(network);
     }
 
-    private void createChannels() {
+    static void createChannels(Context context) {
         if (Build.VERSION.SDK_INT < 26) return;
-        NotificationManager manager = getSystemService(NotificationManager.class);
-        manager.createNotificationChannel(new NotificationChannel(CHANNEL, getString(R.string.channel_progress), NotificationManager.IMPORTANCE_LOW));
-        manager.createNotificationChannel(new NotificationChannel(CHANNEL_DONE, getString(R.string.channel_done), NotificationManager.IMPORTANCE_DEFAULT));
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        manager.createNotificationChannel(new NotificationChannel(CHANNEL, context.getString(R.string.channel_progress), NotificationManager.IMPORTANCE_LOW));
+        manager.createNotificationChannel(new NotificationChannel(CHANNEL_DONE, context.getString(R.string.channel_done), NotificationManager.IMPORTANCE_DEFAULT));
     }
 
     private Notification.Builder builder(String channel, String title, String text) {
-        Notification.Builder builder = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, channel) : new Notification.Builder(this);
-        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        return builder(this, channel, title, text);
+    }
+
+    private static Notification.Builder builder(Context context, String channel, String title, String text) {
+        Notification.Builder builder = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(context, channel) : new Notification.Builder(context);
+        PendingIntent open = PendingIntent.getActivity(context, 0, new Intent(context, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         return builder.setSmallIcon(R.drawable.ic_notify).setContentTitle(title).setContentText(text).setContentIntent(open);
     }
 
@@ -165,6 +186,18 @@ public class EngineService extends Service {
         return builder.build();
     }
 
+    /** Android uygulamanın arkadan açılmasına izin vermediyse kullanıcıdan dokunması istenir. */
+    static void askToOpen(Context context) {
+        createChannels(context);
+        context.getSystemService(NotificationManager.class).notify(2,
+                builder(context, CHANNEL_DONE, context.getString(R.string.later_due), context.getString(R.string.later_tap)).setAutoCancel(true).build());
+    }
+
+    private String idleText() {
+        if (nextStart == 0) return getString(R.string.notify_idle);
+        return getString(R.string.later_next, DateUtils.formatDateTime(this, nextStart * 1000, DateUtils.FORMAT_SHOW_TIME | DateUtils.FORMAT_SHOW_WEEKDAY));
+    }
+
     /** Motorun yazdığı durum satırlarını bildirime çevirir. */
     private void onEngineLine(String line) {
         try {
@@ -172,15 +205,18 @@ public class EngineService extends Service {
                 JSONObject status = new JSONObject(line.substring(7));
                 int active = status.getInt("active");
                 int percent = status.getInt("percent");
+                long next = status.optLong("next");
                 String title = active == 1 ? status.optString("title") : getString(R.string.downloads_running, active);
                 String progress = progress(percent, status.optDouble("speed", 0));
                 MAIN.post(() -> {
                     if (stopping) return;
                     setBusy(active > 0);
-                    Notification next = active == 0
-                            ? notification(getString(R.string.notify_open), getString(R.string.notify_idle), -1)
+                    if (next != nextStart) StartAlarm.set(this, next);
+                    nextStart = next;
+                    Notification shown = active == 0
+                            ? notification(getString(R.string.notify_open), idleText(), -1)
                             : notification(title, progress, percent);
-                    getSystemService(NotificationManager.class).notify(1, next);
+                    getSystemService(NotificationManager.class).notify(1, shown);
                     if (active == 0) ShizuWidget.show(this, "MediaShizu", getString(R.string.widget_idle), -1);
                     else ShizuWidget.show(this, title, progress, percent);
                 });
@@ -207,17 +243,10 @@ public class EngineService extends Service {
     }
 
     /** İndirme sürerken ekran kapansa da işlemci ve Wi-Fi uyumaz; bitince hemen bırakılır. */
-    @SuppressWarnings("deprecation")
     private void setBusy(boolean next) {
         if (busy == next) return;
         busy = next;
-        if (wakeLock == null) {
-            wakeLock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MediaShizu:indirme");
-            wakeLock.setReferenceCounted(false);
-            WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
-            wifiLock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "MediaShizu:indirme");
-            wifiLock.setReferenceCounted(false);
-        }
+        prepareLocks();
         if (next) {
             wakeLock.acquire(TimeUnit.HOURS.toMillis(6));
             wifiLock.acquire();
@@ -227,10 +256,21 @@ public class EngineService extends Service {
         }
     }
 
-    /** Uygulama son kullanılanlardan kaydırılınca iş yoksa arkada açık kalmaz. */
+    @SuppressWarnings("deprecation")
+    private void prepareLocks() {
+        if (wakeLock == null) {
+            wakeLock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MediaShizu:indirme");
+            wakeLock.setReferenceCounted(false);
+            WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+            wifiLock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "MediaShizu:indirme");
+            wifiLock.setReferenceCounted(false);
+        }
+    }
+
+    /** Uygulama son kullanılanlardan kaydırılınca iş yoksa arkada açık kalmaz; saatini bekleyen indirme de iştir. */
     @Override
     public void onTaskRemoved(Intent root) {
-        if (!busy) stopSelf();
+        if (!busy && nextStart == 0) stopSelf();
     }
 
     private void say(int text) {
@@ -532,7 +572,9 @@ public class EngineService extends Service {
     @Override
     public void onDestroy() {
         stopping = true;
+        running = null;
         setBusy(false);
+        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         if (network != null) getSystemService(ConnectivityManager.class).unregisterNetworkCallback(network);
         if (process != null) process.destroy();
         address = null;

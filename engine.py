@@ -69,9 +69,9 @@ ACTIVE = ("queued", "running", "processing")
 CONNECTIONS = (1, 4, 8, 16)
 # Eski veya elle değiştirilmiş kayıtlarda eksik olabilecek alanlar.
 JOB = {"item": None, "title": "Adsız", "thumb": "", "choice": "best", "clip": None, "group": "", "force": False, "subtitle": None, "tags": None,
-       "percent": 0, "speed": None, "eta": None, "size": None, "path": None, "error": None}
+       "percent": 0, "speed": None, "eta": None, "size": None, "path": None, "error": None, "at": None}
 JOB_TYPES = {"title": str, "thumb": str, "choice": str, "group": str, "path": str, "percent": (int, float), "size": (int, float),
-             "created": (int, float), "rank": (int, float)}
+             "created": (int, float), "rank": (int, float), "at": (int, float)}
 RUN_ONLY = ("_part", "_base", "stopping", "note", "placing")  # yalnızca iş sürerken anlamlı alanlar
 RETRY_WAITS = (5, 15, 45)  # bağlantı koparsa saniye cinsinden bekleme süreleri
 TRANSIENT = re.compile(
@@ -579,6 +579,8 @@ class Engine:
         else:
             return
         for job in self.jobs.values():
+            if job["status"] == "queued" and job["at"]:
+                continue  # ileri bir saate kurulan indirme, program kapanıp açılsa da saatini bekler
             if job["status"] in ACTIVE or job["status"] == "cancelled":
                 job.update(status="paused", speed=None, eta=None)
             if job.get("placing"):  # taşınırken kapanmış
@@ -886,9 +888,11 @@ class Engine:
 
     # ---------- bekleme koşulları ----------
     def _must_wait(self, job: dict | None = None) -> str:
-        """İndirmenin beklemesi gerekiyorsa nedenini verir: "wifi", "hours" veya boş."""
+        """İndirmenin beklemesi gerekiyorsa nedenini verir: "later", "wifi", "hours" veya boş."""
         if job and job.get("tool"):
             return ""  # internet kullanmaz
+        if job and job["at"]:
+            return "later"
         if IS_ANDROID and self.settings["wifi_only"]:
             try:
                 # Android ağın kotalı olup olmadığını bu dosyaya yazar.
@@ -1164,8 +1168,11 @@ class Engine:
 
     def add(self, items: object, choice: object, start: object = None, end: object = None, subtitle: object = None,
             group: object = None, force: bool = False, public_only: bool = False, tags: object = None,
-            video: object = None, audio: object = None, sponsors: object = None, private: bool = False, language: object = "tr", extra: object = None) -> dict:
-        """tags ve sponsors verilmezse Ayarlar'daki seçim geçerlidir. video ve audio, sitenin biçim kimlikleridir."""
+            video: object = None, audio: object = None, sponsors: object = None, private: bool = False, language: object = "tr", extra: object = None,
+            at: object = None) -> dict:
+        """tags ve sponsors verilmezse Ayarlar'daki seçim geçerlidir. video ve audio, sitenin biçim kimlikleridir.
+        at, "02:00" gibi bir saattir; indirme o saat ilk geldiğinde başlar."""
+        at = self._next_time(at) if at else None
         clip = self._clip(start, end)
         if private and public_only:  # dosyaya yalnızca listeden ulaşabildiği için telefonun işine yaramaz
             raise UserError("Özel indirme yalnızca MediaShizu'nun çalıştığı cihazda kullanılabilir.")
@@ -1223,6 +1230,7 @@ class Engine:
                 "audio": audio or None,
                 "sponsors": skip,
                 "extra": extra,
+                "at": at,
                 "status": "queued",
                 "percent": 0,
                 "speed": None,
@@ -1259,6 +1267,15 @@ class Engine:
         return {"added": fresh, "repeated": repeated}
 
     @staticmethod
+    def _next_time(clock: object) -> float:
+        """Saatin bundan sonra ilk geleceği an."""
+        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(clock)):
+            raise UserError("Başlama saati geçersiz.")
+        now = time.localtime()
+        moments = (time.mktime((now.tm_year, now.tm_mon, now.tm_mday + day, int(str(clock)[:2]), int(str(clock)[3:]), 0, 0, 0, -1)) for day in (0, 1))
+        return next(moment for moment in moments if moment > time.time())
+
+    @staticmethod
     def _same_key(job: dict) -> tuple:
         return *Engine._content_key(job), job["choice"], str(job.get("clip")), bool(job.get("private"))
 
@@ -1269,6 +1286,11 @@ class Engine:
 
     def _pump(self) -> None:
         with self.lock:
+            due = [j for j in self.jobs.values() if j["status"] == "queued" and j["at"] and j["at"] <= time.time()]
+            for job in due:
+                job.update(at=None, now=True)  # kendi saati, Ayarlar'daki saat aralığından önce gelir
+            if due:
+                self._save()
             running = sum(j["status"] in ("running", "processing") for j in self.jobs.values())
             for job in sorted(self.jobs.values(), key=lambda j: j.get("rank", 0)):
                 if running >= self.settings["parallel"]:
@@ -1279,12 +1301,12 @@ class Engine:
                     threading.Thread(target=self._run, args=(job,), daemon=True).start()
 
     def first(self, job_id: object) -> None:
-        """Sıranın başına alır; saat aralığı dışındaysa beklemeden başlatır."""
+        """Sıranın başına alır; saatini bekliyorsa beklemeden başlatır."""
         with self.lock:
             job = self._get(job_id)
             if job["status"] != "queued":
                 raise UserError("Yalnızca sıradaki indirmeler öne alınabilir.")
-            job.update(rank=min(j.get("rank", 0) for j in self.jobs.values()) - 1, now=True)
+            job.update(rank=min(j.get("rank", 0) for j in self.jobs.values()) - 1, now=True, at=None)
             self._save()
         self._pump()
 
@@ -1665,8 +1687,10 @@ class Engine:
     def summary(self) -> dict:
         """Android bildirimi için kısa durum."""
         with self.lock:
-            active = [j for j in self.jobs.values() if j["status"] in ACTIVE]
+            later = [j["at"] for j in self.jobs.values() if j["status"] == "queued" and j["at"]]
+            active = [j for j in self.jobs.values() if j["status"] in ACTIVE and not (j["status"] == "queued" and j["at"])]
             return {
+                "next": int(min(later, default=0)),  # telefon bu anda uyandırılır
                 "active": len(active),
                 "percent": int(sum(j["percent"] for j in active) / len(active)) if active else 0,
                 "speed": sum(j["speed"] or 0 for j in active),

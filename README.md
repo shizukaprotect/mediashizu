@@ -55,6 +55,7 @@ another Android app, and the file goes straight from the site to your device. Wh
 - **Quality you choose,** up to the best the site offers, or only the sound as MP3 (320 / 192 kbps) or M4A, with title and cover art.
 - **Up to 16 connections per file** when the server allows it, 8 by default. It cannot go faster than your internet.
 - **Continues where it stopped** after a pause, a dropped connection or a closed app, if the server allows it.
+- **Download later.** Pick a start time, for example 02:00 at night. You can close the window meanwhile; if the device was off or asleep, the download starts when MediaShizu runs again. On Android 12 and later the system may start it a little late.
 - **Playlists, clips and subtitles.** Choose items from a list, download only a part, or embed subtitles.
 - **Presets.** Save quality, subtitles and tags under a name and pick them with one tap. A preset can also carry a few yt-dlp options, such as `--limit-rate 2M --embed-chapters`. Only options from a short list are accepted, none that run commands or pick files.
 - **Exact format.** For a single video, choose picture and sound separately by resolution, codec and estimated size.

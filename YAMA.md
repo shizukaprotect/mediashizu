@@ -1,5 +1,9 @@
 # MediaShizu sürüm notları
 
+## Yayımlanmadı
+
+- **Daha sonra indir:** indirme, seçilen saatte kendiliğinden başlar. Listede "Başlama: 02:00" yazar, "Şimdi başlat" ile beklemeden de başlatılır.
+
 ## 1.1.0
 
 - **Ön ayarlara ek seçenekler:** bir ön ayara `--limit-rate 2M --embed-chapters` gibi yt-dlp seçenekleri yazılabilir. Hız sınırı, yeniden deneme, bekleme, biçim sıralaması, birleştirme biçimi, bölüm işaretleri ve IPv4 için on seçenek kabul edilir. Komut çalıştıran veya dosya seçen seçenekler kabul edilmez.

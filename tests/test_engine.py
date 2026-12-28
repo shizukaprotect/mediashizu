@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import engine  # noqa: E402
 
+REAL_LOCAL = time.localtime
 DATA = os.urandom(1024) * 20 * 1024  # 20 MB
 
 
@@ -326,6 +327,61 @@ class EngineTest(unittest.TestCase):
             Site.slow = 0
             self.assertComplete(self.wait("done"))
             self.engine.settings["wifi_only"] = False
+
+    def test_download_waits_for_its_own_time(self):
+        self.assertEqual(self.add(at=time.strftime("%H:%M", time.localtime(time.time() + 3600)))["added"], 1)
+        job = next(iter(self.engine.jobs.values()))
+        self.assertAlmostEqual(job["at"], time.time() + 3600, delta=61)
+        time.sleep(2.5)
+        self.assertEqual(job["status"], "queued")
+        self.assertEqual(self.engine._must_wait(job), "later")
+        summary = self.engine.summary()
+        self.assertEqual((summary["active"], summary["next"]), (0, int(job["at"])))  # telefon bütün akşam uyanık kalmasın
+        self.assertTrue(self.engine.busy())  # masaüstünde pencere kapansa da program beklesin
+        self.engine.settings["hours"] = "00:00-00:01" if time.localtime().tm_hour else "12:00-12:01"
+        with self.engine.lock:
+            job["at"] = time.time() + 1
+        self.assertComplete(self.wait("done"))  # kendi saati, genel saat aralığından önce gelir
+        self.assertIsNone(job["at"])
+        self.assertEqual(self.engine.summary()["next"], 0)
+
+    def test_scheduled_download_can_start_now_or_be_paused(self):
+        self.add(at="00:00")
+        job = next(iter(self.engine.jobs.values()))
+        self.engine.pause(job["id"])
+        self.assertEqual(self.engine.summary()["next"], 0)
+        self.engine.retry(job["id"])
+        self.assertEqual((job["status"], self.engine._must_wait(job)), ("queued", "later"))
+        self.engine.first(job["id"])
+        self.assertComplete(self.wait("done"))
+
+    def test_scheduled_download_survives_restart(self):
+        self.add(at=time.strftime("%H:%M", time.localtime(time.time() + 3600)))
+        with self.engine.lock:  # ilk motor bu işi ayrıca indirmesin
+            job = next(iter(self.engine.jobs.values()))
+            self.engine._save()
+            self.engine.jobs.clear()
+        again = engine.Engine()
+        kept = again.jobs[job["id"]]
+        self.assertEqual((kept["status"], kept["at"]), ("queued", job["at"]))
+        with again.lock:  # saat, program kapalıyken geçmiş
+            kept["at"] = time.time() - 5000
+            again._save()
+            again.jobs.clear()
+        self.engine = engine.Engine()
+        self.engine.settings["tags"] = False
+        self.assertComplete(self.wait("done"))
+
+    def test_start_time_is_the_next_one_and_checked(self):
+        real = time.mktime((2026, 12, 31, 23, 30, 0, 0, 0, -1))
+        with mock.patch.object(engine.time, "time", lambda: real), mock.patch.object(engine.time, "localtime", lambda *_: REAL_LOCAL(real)):
+            self.assertEqual(REAL_LOCAL(engine.Engine._next_time("02:00"))[:5], (2027, 1, 1, 2, 0))
+            self.assertEqual(REAL_LOCAL(engine.Engine._next_time("23:45"))[:5], (2026, 12, 31, 23, 45))
+            self.assertEqual(REAL_LOCAL(engine.Engine._next_time("23:30"))[:5], (2027, 1, 1, 23, 30))
+        for wrong in ("24:00", "2:00", "02:60", "02:00\n", "02:00:00", 200, ["02:00"], True):
+            with self.assertRaises(engine.UserError):
+                self.add(at=wrong)
+        self.assertFalse(self.engine.jobs)
 
     def test_follow_downloads_only_new_items(self):
         entries = ["1.mp4", "2.mp4"]

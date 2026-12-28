@@ -329,11 +329,21 @@ function showResult(data) {
   box.replaceChildren(el("div", { className: "media" }, isList ? "" : cover(data.thumb), about));
 
   const start = el("button", { className: "primary", textContent: t("result.download") });
+  const toggle = (label, checked, note) => {
+    const input = el("input", { type: "checkbox", role: "switch", checked: Boolean(checked) });
+    return [input, el("label", { className: "switch" }, input, el("span", {}, t(label), note ? el("small", { textContent: t(note) }) : ""))];
+  };
+  const [later, laterRow] = toggle("result.later", false);
+  const at = el("input", { type: "time", value: remember("later") || "02:00", required: true });
+  let nameStart = () => {
+    start.textContent = later.checked && at.value ? t("result.download-at", { time: at.value }) : t("result.download");
+    start.disabled = later.checked && !at.value;
+  };
   if (isList) {
-    const refresh = () => {
-      const count = checks.filter((check) => check.checked).length;
-      start.textContent = t("result.download-items", { n: count });
-      start.disabled = !count;
+    const refresh = nameStart = () => {
+      const count = checks.filter((check) => check.checked).length, timed = later.checked && at.value;
+      start.textContent = timed ? t("result.download-items-at", { n: count, time: at.value }) : t("result.download-items", { n: count });
+      start.disabled = !count || (later.checked && !at.value);
       all.checked = count === checks.length;
     };
     const all = el("input", { type: "checkbox", checked: true, onchange: () => {
@@ -399,10 +409,6 @@ function showResult(data) {
     limitFormats();
   }
 
-  const toggle = (label, checked, note) => {
-    const input = el("input", { type: "checkbox", role: "switch", checked: Boolean(checked) });
-    return [input, el("label", { className: "switch" }, input, el("span", {}, t(label), note ? el("small", { textContent: t(note) }) : ""))];
-  };
   const [tags, tagsRow] = toggle("set.tags", state.settings.tags);
   const [sponsors, sponsorsRow] = toggle("set.sponsors", state.settings.sponsors, "set.sponsors-note");
   sponsorsRow.hidden = !state.probe;
@@ -419,6 +425,7 @@ function showResult(data) {
     mark(pressed);
   };
   box.onchange = ({ target }) => {
+    if (target === later || target === at) return; // saat, ön ayarın parçası değildir
     mark(); // elle değiştirilen seçim artık ön ayarın aynısı değildir
     if (target.name === "choice") forgetPicture();
   };
@@ -443,6 +450,11 @@ function showResult(data) {
     box.append(el("details", { className: "extras more-options" }, el("summary", { textContent: t("result.more") }), el("div", {}, subtitles, tagsRow, sponsorsRow, save)));
   }
 
+  const laterBox = el("div", { className: "later", hidden: true },
+    el("label", {}, el("span", { className: "tag", textContent: t("result.later-time") }), at), el("p", { className: "note", textContent: t("result.later-note") }));
+  later.onchange = at.oninput = () => { laterBox.hidden = !later.checked; nameStart(); };
+  box.append(laterRow, laterBox);
+
   start.onclick = attempt(async () => {
     const items = isList ? data.items.filter((_, index) => checks[index].checked) : [data];
     start.disabled = true;
@@ -456,9 +468,11 @@ function showResult(data) {
         group: isList && data.named !== false ? data.title : null,
         start: extra.start ? seconds(extra.start.value) : null,
         end: extra.end ? seconds(extra.end.value) : null,
+        at: later.checked ? at.value : null,
         items: items.map(({ url, item, title, thumb }) => ({ url, item, title, thumb })),
       };
       remember("choice", choice);
+      if (later.checked) remember("later", at.value);
       renderQuick();
       const { added, repeated } = await api("add", request);
       if (repeated && !added) {
@@ -587,11 +601,17 @@ async function analyze(wholeList = false) {
 }
 
 // ---------- kuyruk ----------
+/** Bugünse yalnızca saat, değilse günüyle birlikte. */
+function moment(at) {
+  const day = new Date(at * 1000), today = day.toDateString() === new Date().toDateString();
+  return day.toLocaleString(locale(), { ...(today ? {} : { weekday: "long" }), hour: "2-digit", minute: "2-digit" });
+}
+
 function describe(job) {
   const quality = job.label ? fromServer(job.label) : qualityName(job.choice);
   const n = Math.floor(job.percent);
   const text = {
-    queued: () => t({ wifi: "job.wait-wifi", hours: job.now ? "job.queued" : "job.wait-hours" }[state.waiting] || "job.queued"),
+    queued: () => job.at ? t("job.wait-until", { time: moment(job.at) }) : t({ wifi: "job.wait-wifi", hours: job.now ? "job.queued" : "job.wait-hours" }[state.waiting] || "job.queued"),
     running: () => job.tool ? t("job.preparing-at", { n }) : job.note ? fromServer(job.note) : job.percent ? t("common.percent", { n }) : t("job.preparing"),
     processing: () => t("job.processing"),
     done: () => t(job.missing ? "job.missing" : "job.done"),
@@ -917,7 +937,7 @@ function updateRow(row, job) {
   bar.hidden = !ACTIVE.includes(job.status) && job.status !== "paused";
   bar.value = job.status === "processing" ? 100 : job.percent;
   row.querySelector(".job-info").textContent = describe(job);
-  const look = job.missing ? "missing" : job.status + (job.status === "queued" ? state.waiting || "" : "") + (job.fav ? " fav" : "");
+  const look = job.missing ? "missing" : job.status + (job.status === "queued" ? (job.at ? "later" : state.waiting || "") : "") + (job.fav ? " fav" : "");
   if (row.dataset.look === look) return; // düğmeler odak kaybetmesin
   row.dataset.look = look;
   row.dataset.status = job.missing ? "missing" : job.status;
@@ -932,7 +952,7 @@ function updateRow(row, job) {
     className: "ghost", textContent: label, "aria-label": t("common.for", { label, title: job.title }), onclick: attempt(onclick),
   });
   let actions, heart = null;
-  if (job.status === "queued") actions = [action(t(state.waiting === "hours" ? "job.start-now" : "job.first"), "first"), action(t("job.pause"), "pause")];
+  if (job.status === "queued") actions = [action(t(job.at || state.waiting === "hours" ? "job.start-now" : "job.first"), "first"), action(t("job.pause"), "pause")];
   else if (ACTIVE.includes(job.status)) actions = [action(t("job.pause"), "pause")];
   else if (job.missing) actions = [...(job.tool ? [] : [button(t("job.again"), () => downloadAgain(job))]), action(t("job.remove"), "remove")];
   else if (job.status === "done") {
