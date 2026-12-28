@@ -334,5 +334,12 @@ class FileTest(unittest.TestCase):
         self.assertGreater(engine.studio.probe("ffmpeg", secret)["duration"], 1)  # gerçek dosya açılır
 
 
+class Version(unittest.TestCase):
+    def test_the_app_has_the_version_of_its_release(self):
+        """Sürüm etiketi engine.VERSION'dan gelir; güncelleme uygulamaları onu telefondaki sürümle karşılaştırır."""
+        gradle = Path(__file__).resolve().parents[1] / "android" / "app" / "build.gradle"
+        self.assertIn(f'versionName "{engine.VERSION}"', gradle.read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()
