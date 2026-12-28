@@ -4,6 +4,9 @@
     <string name="widget_about">İndirme ilerlemesini Shizu ile gösterir</string>
     <string name="notify_open">MediaShizu açık</string>
     <string name="notify_idle">Hazır, link bekliyor.</string>
+    <string name="later_next">Sıradaki indirme: %1$s</string>
+    <string name="later_due">Kurduğun indirmenin saati geldi</string>
+    <string name="later_tap">Başlatmak için dokun.</string>
     <string name="channel_progress">İndirme ilerlemesi</string>
     <string name="channel_done">Biten indirmeler</string>
     <string name="downloads_running">%1$d indirme sürüyor</string>

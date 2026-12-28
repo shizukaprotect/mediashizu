@@ -4,6 +4,9 @@
     <string name="widget_about">Shows download progress with Shizu</string>
     <string name="notify_open">MediaShizu is running</string>
     <string name="notify_idle">Ready, waiting for a link.</string>
+    <string name="later_next">Next download: %1$s</string>
+    <string name="later_due">Your scheduled download is due</string>
+    <string name="later_tap">Tap to start it.</string>
     <string name="channel_progress">Download progress</string>
     <string name="channel_done">Finished downloads</string>
     <string name="downloads_running">%1$d downloads running</string>

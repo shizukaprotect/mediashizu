@@ -270,6 +270,10 @@ dialog .primary { width: 100%; margin-top: 20px; }
 .chips [aria-pressed=true] { background: var(--tint); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .more-options > div, .formats > div { grid-template-columns: minmax(0, 1fr) !important; }
 .more-options button { justify-self: start; }
+#result > .switch { min-height: 44px; margin-top: 18px; }
+.later { margin-top: 8px; }
+.later .tag { margin-bottom: 8px; }
+.later .note { margin: 10px 0 0; }
 .extras + .extras { margin-top: 10px; }
 .extras > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; padding: 4px 16px 18px; }
 .extras .tag { margin-bottom: 8px; }

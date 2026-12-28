@@ -42,6 +42,10 @@
             android:foregroundServiceType="dataSync" />
 
         <receiver
+            android:name=".StartAlarm"
+            android:exported="false" />
+
+        <receiver
             android:name=".ShizuWidget"
             android:exported="false">
             <intent-filter>
