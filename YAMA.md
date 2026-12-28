@@ -1,8 +1,9 @@
 # MediaShizu sürüm notları
 
-## Yayımlanmadı
+## 1.2.0
 
-- **Daha sonra indir:** indirme, seçilen saatte kendiliğinden başlar. Listede "Başlama: 02:00" yazar, "Şimdi başlat" ile beklemeden de başlatılır.
+- **Daha sonra indir:** indirme, seçilen saatte kendiliğinden başlar. Listede "Başlama: 02:00" yazar, "Şimdi başlat" ile beklemeden de başlatılır. Program kapanıp açılsa da kayıt durur.
+- **Android'de bilinmesi gereken:** saat gelince telefonu bir alarm uyandırır. Android 12 ve sonrasında başlama gecikebilir. Telefon yeniden başlatılırsa indirme MediaShizu açılınca başlar. Bütün gece uyuyan bir telefonda henüz denenmedi.
 
 ## 1.1.0
 
