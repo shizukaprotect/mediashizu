@@ -443,6 +443,82 @@ class QuietLogger:
     def error(self, message): pass
 
 
+# ---------- ek seçenekler ----------
+# Ön ayara elle yazılabilen yt-dlp seçenekleri. Komut çalıştıran, dosya veya adres seçen, çerez, parola ya da vekil sunucu
+# alan seçenekler bilerek yoktur: listede olmayan hiçbir seçenek yt-dlp'ye ulaşmaz.
+MAX_EXTRA = 300
+SORT_FIELD = re.compile(r"\+?(?:fps|hdr|channels|codec|vcodec|acodec|size|br|vbr|abr|asr|ext|vext|aext|lang|proto|quality)(?:[:~][\w.]{1,12})?")
+RATE = re.compile(r"(\d{1,4}(?:\.\d{1,2})?)([KM])", re.IGNORECASE)
+
+
+def _whole(least: int, most: int):
+    def read(text: str) -> int:
+        if not text.isascii() or not text.isdigit() or not least <= int(text[:9]) <= most:
+            raise ValueError
+        return int(text)
+    return read
+
+
+def _rate(text: str) -> int:
+    match = RATE.fullmatch(text)
+    speed = int(float(match[1]) * 1024 ** (1 if match[2] in "kK" else 2)) if match else 0
+    if speed < 10 * 1024:
+        raise ValueError
+    return speed
+
+
+def _sort_fields(text: str) -> list[str]:
+    fields = text.split(",")
+    if len(fields) > 8 or not all(SORT_FIELD.fullmatch(field) for field in fields):
+        raise ValueError
+    return fields
+
+
+def _container(text: str) -> str:
+    if text not in ("mp4", "mkv"):
+        raise ValueError
+    return text
+
+
+# Seçenek: (yt-dlp'deki adı, değeri okuyan işlev). İşlevi olmayan seçenek değer almaz.
+EXTRAS = {
+    "--limit-rate": ("ratelimit", _rate),
+    "--retries": ("retries", _whole(0, 50)),
+    "--fragment-retries": ("fragment_retries", _whole(0, 50)),
+    "--socket-timeout": ("socket_timeout", _whole(5, 120)),
+    "--sleep-interval": ("sleep_interval", _whole(0, 60)),
+    "--sleep-requests": ("sleep_interval_requests", _whole(0, 60)),
+    "--format-sort": ("format_sort", _sort_fields),
+    "--merge-output-format": ("merge_output_format", _container),
+    "--embed-chapters": ("chapters", None),
+    "--force-ipv4": ("source_address", None),
+}
+SHORT_EXTRAS = {"-r": "--limit-rate", "-R": "--retries", "-S": "--format-sort", "-4": "--force-ipv4"}
+
+
+def read_extra(text: object) -> dict:
+    """Yazılan satırı {seçenek: okunmuş değer} yapar; bilinmeyen seçenek veya değer reddedilir."""
+    line = str(text or "").strip()
+    if len(line) > MAX_EXTRA:
+        raise UserError(f"Ek seçenekler en çok {MAX_EXTRA} karakter olabilir.")
+    words_left, found = line.split(), {}
+    while words_left:
+        name, equals, value = words_left.pop(0).partition("=")
+        name = SHORT_EXTRAS.get(name, name)
+        if name not in EXTRAS:
+            raise UserError(f"Bu ek seçenek kullanılamaz: {clean_text(name)[:40]}")
+        _, read = EXTRAS[name]
+        if read and not equals:
+            value = words_left.pop(0) if words_left else ""
+        try:
+            if not read and equals:
+                raise ValueError
+            found[name] = read(value) if read else True
+        except ValueError:
+            raise UserError(f"Bu ek seçeneğin değeri geçersiz: {name}") from None
+    return found
+
+
 class Engine:
     def __init__(self) -> None:
         self.lock = threading.RLock()
@@ -851,11 +927,13 @@ class Engine:
         return choice
 
     def follow(self, raw_url: object, choice: object, subtitle: object = None, tags: object = None, sponsors: object = None,
-               language: object = "tr") -> None:
+               language: object = "tr", extra: object = None) -> None:
         """Listeyi takibe alır. Şu an listede olanlar indirilmez, yalnızca sonradan eklenenler indirilir."""
         url, choice = clean_url(raw_url), self._check_choice(choice)
         if subtitle and not SUBTITLE_CODE.fullmatch(str(subtitle)):
             raise UserError("Altyazı dili geçersiz.")
+        extra = " ".join(str(extra or "").split())
+        read_extra(extra)
         if any(f["url"] == url for f in self.follows.values()):
             raise UserError("Bu listeyi zaten takip ediyorsun.")
         if len(self.follows) >= MAX_FOLLOWS:
@@ -873,7 +951,7 @@ class Engine:
                 "id": uuid.uuid4().hex[:12], "url": url, "title": found["title"][:300], "choice": choice,
                 "subtitle": str(subtitle) if subtitle else None, "tags": tags if isinstance(tags, bool) else None,
                 "sponsors": sponsors if isinstance(sponsors, bool) else None,
-                "seen": [self._item_key(i) for i in found["items"]], "checked": time.time(), "added": 0, "error": None,
+                "extra": extra, "seen": [self._item_key(i) for i in found["items"]], "checked": time.time(), "added": 0, "error": None,
                 "full": len(found["items"]) >= FOLLOW_SCAN, "language": "en" if language == "en" else "tr",
             }
             self.follows[item["id"]] = item
@@ -886,7 +964,7 @@ class Engine:
     # ---------- ön ayarlar ----------
     @staticmethod
     def _read_preset(data: dict) -> dict:
-        """Yalnızca bilinen seçimler saklanır; yt-dlp'ye serbest komut yazılamaz."""
+        """Yalnızca bilinen seçimler saklanır; ek seçenekler de EXTRAS listesiyle sınırlıdır."""
         name = " ".join(clean_text(data.get("name")).split())[:40].strip()
         if not name:
             raise UserError("Ön ayara bir ad ver.")
@@ -894,8 +972,10 @@ class Engine:
         subtitle = str(data.get("subtitle") or "")
         if subtitle and not SUBTITLE_CODE.fullmatch(subtitle):
             raise UserError("Altyazı dili geçersiz.")
+        extra = " ".join(str(data.get("extra") or "").split())
+        read_extra(extra)
         return {"name": name, "choice": choice, "subtitle": "" if choice in AUDIO_FORMATS else subtitle,
-                "tags": data.get("tags") is True, "sponsors": data.get("sponsors") is True, "default": data.get("default") is True}
+                "tags": data.get("tags") is True, "sponsors": data.get("sponsors") is True, "extra": extra, "default": data.get("default") is True}
 
     def save_preset(self, data: dict) -> None:
         """Yeni ön ayar ekler; "id" verilmişse onu değiştirir."""
@@ -947,7 +1027,7 @@ class Engine:
                     raise UserError("Bu liste artık takipte değil.")
                 for start in range(0, len(fresh), MAX_PLAYLIST):
                     self.add(fresh[start:start + MAX_PLAYLIST], item["choice"], subtitle=item.get("subtitle"), group=item["title"], tags=item.get("tags"), sponsors=item.get("sponsors"),
-                             language=item.get("language"))
+                             language=item.get("language"), extra=item.get("extra"))
             except UserError as error:
                 with self.lock:
                     item.update(checked=time.time(), error=str(error))
@@ -1084,7 +1164,7 @@ class Engine:
 
     def add(self, items: object, choice: object, start: object = None, end: object = None, subtitle: object = None,
             group: object = None, force: bool = False, public_only: bool = False, tags: object = None,
-            video: object = None, audio: object = None, sponsors: object = None, private: bool = False, language: object = "tr") -> dict:
+            video: object = None, audio: object = None, sponsors: object = None, private: bool = False, language: object = "tr", extra: object = None) -> dict:
         """tags ve sponsors verilmezse Ayarlar'daki seçim geçerlidir. video ve audio, sitenin biçim kimlikleridir."""
         clip = self._clip(start, end)
         if private and public_only:  # dosyaya yalnızca listeden ulaşabildiği için telefonun işine yaramaz
@@ -1111,6 +1191,10 @@ class Engine:
             if public_only and not self.settings["sponsors"] and not any(p["sponsors"] for p in self.presets.values()):
                 raise UserError("Bu seçenek yalnızca MediaShizu'nun çalıştığı cihazda açılabilir.")
             self._need_probe()
+        extra = " ".join(str(extra or "").split())
+        read_extra(extra)
+        if extra and public_only and not any(p["extra"] == extra for p in self.presets.values()):
+            raise UserError("Bu seçenek yalnızca MediaShizu'nun çalıştığı cihazda açılabilir.")
         if not isinstance(items, list) or not 1 <= len(items) <= MAX_PLAYLIST:
             raise UserError("İndirilecek bir şey seç.")
         folder = safe_name(group) if group and self.settings["lists"] else ""
@@ -1138,6 +1222,7 @@ class Engine:
                 "video": video if video and choice not in AUDIO_FORMATS else None,
                 "audio": audio or None,
                 "sponsors": skip,
+                "extra": extra,
                 "status": "queued",
                 "percent": 0,
                 "speed": None,
@@ -1180,7 +1265,7 @@ class Engine:
     @staticmethod
     def _content_key(job: dict) -> tuple:
         """Bu alanları aynı olan indirmeler aynı dosyayı yeniler, farklı olanlar yan yana durur."""
-        return job["url"], job["item"], job.get("subtitle"), job.get("video"), job.get("audio"), bool(job.get("sponsors"))
+        return job["url"], job["item"], job.get("subtitle"), job.get("video"), job.get("audio"), bool(job.get("sponsors")), job.get("extra") or ""
 
     def _pump(self) -> None:
         with self.lock:
@@ -1312,12 +1397,28 @@ class Engine:
             options["force_keyframes_at_cuts"] = True  # kesit tam istenen saniyede başlar
             word = words(job.get("language"))
             label += f", {start:g}-{word['end'] if end is None else format(end, 'g')} {word['seconds']}"
+        self._apply_extra(options, read_extra(job.get("extra")), choice in AUDIO_FORMATS)
         if IS_ANDROID:
             options["windowsfilenames"] = True  # ortak depolama : ? * gibi karakterleri kabul etmez
         # Önüne bölüm eklenecekse başlık o kadar kısalır.
         most = 150 - (MAX_LEAD if job.get("names", "title") != "title" else 0)
         options["outtmpl"] = {"default": f"%(title).{most}B ({label}) [%(id).40B].%(ext)s"}
         return options
+
+    def _apply_extra(self, options: dict, extra: dict, audio: bool) -> None:
+        for name, value in extra.items():
+            key = EXTRAS[name][0]
+            if key == "ratelimit":  # Ayarlar'daki sınır aşılamaz
+                options[key] = min(value, options.get(key) or value)
+            elif key == "format_sort":  # seçilen kalite önde kalır
+                options[key] = options.get(key, [])[:1] + value + options.get(key, [])[1:]
+            elif key == "chapters":
+                if self.ffmpeg and not any(step["key"] == "FFmpegMetadata" for step in options["postprocessors"]):  # etiketler bölümleri zaten yazar
+                    options["postprocessors"].append({"key": "FFmpegMetadata", "add_metadata": False, "add_chapters": True})
+            elif key == "source_address":
+                options[key] = "0.0.0.0"
+            elif key != "merge_output_format" or not audio:
+                options[key] = value
 
     def _run(self, job: dict) -> None:
         temp = DATA_DIR / "temp" / job["id"]

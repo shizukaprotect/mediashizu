@@ -56,7 +56,7 @@ another Android app, and the file goes straight from the site to your device. Wh
 - **Up to 16 connections per file** when the server allows it, 8 by default. It cannot go faster than your internet.
 - **Continues where it stopped** after a pause, a dropped connection or a closed app, if the server allows it.
 - **Playlists, clips and subtitles.** Choose items from a list, download only a part, or embed subtitles.
-- **Presets.** Save quality, subtitles and tags under a name and pick them with one tap.
+- **Presets.** Save quality, subtitles and tags under a name and pick them with one tap. A preset can also carry a few yt-dlp options, such as `--limit-rate 2M --embed-chapters`. Only options from a short list are accepted, none that run commands or pick files.
 - **Exact format.** For a single video, choose picture and sound separately by resolution, codec and estimated size.
 - **Private download.** The finished item is not kept in the list or the report. The file stays.
 - **Your computer from your phone.** A phone on the same Wi-Fi can use MediaShizu on the computer with a code.

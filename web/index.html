@@ -272,6 +272,13 @@
     <label class="switch"><input name="tags" type="checkbox" role="switch"><span data-t="preset.tags">Başlık, sanatçı ve kapak ekle</span></label>
     <label class="switch"><input name="sponsors" type="checkbox" role="switch"><span data-t="set.sponsors">Sponsor bölümlerini atla <small data-t="set.sponsors-note">Yalnızca YouTube'da çalışır. Bölümleri SponsorBlock (sponsor.ajay.app) adlı bağımsız hizmetten öğrenir: o hizmet IP adresini ve videonun kimliğinden üretilen 4 karakterlik bir kodu görür, bağlantıyı görmez. Kesit alırken uygulanmaz.</small></span></label>
     <p class="note" data-probe hidden data-t="set.sponsors-probe">Bunun için ffprobe gerekiyor. FFmpeg'in tam sürümünü kurunca açılabilir.</p>
+    <details class="extras" id="preset-extra">
+      <summary data-t="preset.extra">Ek seçenekler</summary>
+      <div>
+        <label><span class="tag" data-t="preset.extra-line">yt-dlp seçenekleri</span><input name="extra" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="300"></label>
+        <p class="note" data-t="preset.extra-note">Örnek: --limit-rate 2M --embed-chapters. Yalnızca şunlar kullanılabilir: --limit-rate, --retries, --fragment-retries, --socket-timeout, --sleep-interval, --sleep-requests, --format-sort, --merge-output-format, --embed-chapters, --force-ipv4.</p>
+      </div>
+    </details>
     <label class="switch"><input name="default" type="checkbox" role="switch"><span data-t="preset.default">Varsayılan olsun</span></label>
     <p id="preset-error" role="alert" hidden></p>
     <button class="primary" data-t="set.save">Kaydet</button>
